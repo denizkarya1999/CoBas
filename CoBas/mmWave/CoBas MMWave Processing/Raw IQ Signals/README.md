@@ -27,8 +27,15 @@ With multiple radar boards connected, set `COBAS_RADAR_SERIAL` to the USB
 serial number of the board to use. For an explicit port assignment, set both
 `COBAS_RADAR_CLI_PORT` and `COBAS_RADAR_DATA_PORT` to the control and data paths.
 Clear both to restore automatic detection. Stop tracking before moving the
-cable, reconnect it, then start tracking again. A disconnect during recording
-still stops that recording; reconnecting does not silently resume it.
+cable, reconnect it, then start tracking again.
+
+A radar that resets during a recording (its USB link drops, or it stops
+sending for 1.5 s) is reopened and configured again, and the recording
+continues; a notice is printed and the summary counts the reconnections.
+Frames from the gap are missing, and frame numbers keep increasing across it
+although the sensor itself counts from 1 again. After six resets within a
+minute the recording stops: that is a power problem, see the
+[main README](../../../../README.md#power).
 
 ## Run
 

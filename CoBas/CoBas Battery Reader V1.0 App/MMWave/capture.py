@@ -50,7 +50,7 @@ from Logic.range_angle_processor import (  # noqa: E402
     RangeAngleProcessor,
 )
 from Logic.raw_iq_source import (  # noqa: E402
-    FIRST_IQ_FRAME_TIMEOUT_SECONDS,
+    RECOVERY_TIMEOUT_SECONDS,
     RawIQFrameSource,
 )
 from Logic.reference_frame_generator import (  # noqa: E402
@@ -61,7 +61,7 @@ from Logic.video_frame_recorder import (  # noqa: E402
     TemporarySpectrogramVideoRecorder,
 )
 
-EventKind = Literal["status", "ready", "frame", "error", "stopped"]
+EventKind = Literal["status", "warning", "ready", "frame", "error", "stopped"]
 
 PREVIEW_BACKGROUND = (2, 6, 23)
 PREVIEW_FOREGROUND = (226, 232, 240)
@@ -79,6 +79,33 @@ class MMWaveCaptureEvent:
 
     kind: EventKind
     payload: str | RangeAngleFrame
+
+
+class _EventQueue:
+    """Events for the Tkinter thread: every notice in order, and the newest frame.
+
+    Frames arrive eight times a second and only the latest one is worth
+    drawing, so an older frame still waiting is replaced. Notices (ready,
+    error, stopped, ...) are never dropped, however far behind the UI is.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._events: deque[MMWaveCaptureEvent] = deque()
+
+    def put(self, event: MMWaveCaptureEvent) -> None:
+        with self._lock:
+            if event.kind == "frame":
+                self._events = deque(
+                    waiting for waiting in self._events if waiting.kind != "frame"
+                )
+            self._events.append(event)
+
+    def get_nowait(self) -> MMWaveCaptureEvent:
+        with self._lock:
+            if not self._events:
+                raise queue.Empty
+            return self._events.popleft()
 
 
 class _CleanFrameWriter:
@@ -340,7 +367,7 @@ class MMWaveCaptureService:
             if references_directory is not None
             else self.output_directory / "References"
         )
-        self.events: queue.Queue[MMWaveCaptureEvent] = queue.Queue(maxsize=32)
+        self.events = _EventQueue()
 
         self._processor = RangeAngleProcessor()
         self._frame_writer = _CleanFrameWriter(self.frames_directory)
@@ -348,6 +375,9 @@ class MMWaveCaptureService:
         self._capture_enabled = threading.Event()
         self._discard_requested = threading.Event()
         self._ready_event = threading.Event()
+        self._recovering = threading.Event()
+        self._last_recovered_at: float | None = None
+        self._recovery_count = 0
         self._thread: threading.Thread | None = None
         self._position_number: int | None = None
         self._frame_condition = threading.Condition()
@@ -361,6 +391,15 @@ class MMWaveCaptureService:
     @property
     def is_ready(self) -> bool:
         return self._ready_event.is_set() and self.is_running
+
+    @property
+    def is_recovering(self) -> bool:
+        """True while the radar is being reconnected after it reset."""
+        return self._recovering.is_set()
+
+    @property
+    def recovery_count(self) -> int:
+        return self._recovery_count
 
     @property
     def position_number(self) -> int | None:
@@ -378,6 +417,9 @@ class MMWaveCaptureService:
         self._capture_enabled.clear()
         self._discard_requested.clear()
         self._ready_event.clear()
+        self._recovering.clear()
+        self._last_recovered_at = None
+        self._recovery_count = 0
         self._position_number = None
         self._processor.reset()
         with self._frame_condition:
@@ -394,8 +436,10 @@ class MMWaveCaptureService:
         if not self.is_ready:
             raise RuntimeError("mmWave radar is not ready")
         self._position_number = int(position_number)
+        # The capture thread drops what was received so far and restarts the
+        # temporal smoothing itself; doing that here would race with a frame
+        # it may still be processing.
         self._discard_requested.set()
-        self._processor.reset()
         self._capture_enabled.set()
         self._publish(
             MMWaveCaptureEvent(
@@ -426,16 +470,28 @@ class MMWaveCaptureService:
         expected_count: int,
         timeout: float = 3.0,
     ) -> bool:
-        """Wait until all requested chirp images through ``expected_count`` exist."""
-        deadline = time.monotonic() + max(0.0, timeout)
+        """Wait until all requested chirp images through ``expected_count`` exist.
+
+        A radar that is reconnecting gets until it is back, plus ``timeout``,
+        so a reset near the end of a position does not cost the position.
+        """
+        timeout = max(0.0, timeout)
+        started = time.monotonic()
+        latest = started + timeout + RECOVERY_TIMEOUT_SECONDS
         with self._frame_condition:
             while self._frame_writer.frame_count < expected_count:
                 if not self.is_running:
                     return False
-                remaining = deadline - time.monotonic()
-                if remaining <= 0.0:
+                now = time.monotonic()
+                deadline = started + timeout
+                if self._recovering.is_set():
+                    deadline = latest
+                elif self._last_recovered_at is not None:
+                    deadline = max(deadline, self._last_recovered_at + timeout)
+                deadline = min(deadline, latest)
+                if now >= deadline:
                     return False
-                self._frame_condition.wait(timeout=remaining)
+                self._frame_condition.wait(timeout=min(deadline - now, 0.25))
             return True
 
     def pause(self) -> None:
@@ -458,44 +514,41 @@ class MMWaveCaptureService:
         return self._frame_writer.preview_image(frame)
 
     def _publish(self, event: MMWaveCaptureEvent) -> None:
-        try:
-            self.events.put_nowait(event)
-        except queue.Full:
-            try:
-                self.events.get_nowait()
-            except queue.Empty:
-                pass
-            self.events.put_nowait(event)
+        self.events.put(event)
 
-    @staticmethod
-    def _stream_failure_message(source: RawIQFrameSource, phase: str) -> str:
-        if source.total_packets:
-            return (
-                f"mmWave USB1 {phase}, but {source.total_packets} packet(s) "
-                "contained no compatible complex range-I/Q TLV. Confirm the "
-                "IWR6843AOP is running the SDK 3.x out-of-box firmware."
+    def _handle_link_event(self, kind: str, detail: str) -> None:
+        """Tell the operator when the radar resets and when it is back."""
+        if kind == "lost":
+            self._recovering.set()
+            print(f"[WARNING] mmWave radar link lost ({detail}); reconnecting", flush=True)
+            self._publish(
+                MMWaveCaptureEvent(
+                    "warning",
+                    "mmWave radar reset; reconnecting. Check its USB power",
+                )
             )
-        return (
-            f"No mmWave USB1 binary frames {phase}. Check radar power, firmware, "
-            "USB cable, and serial permissions. "
-            f"Control: {getattr(source, 'cli_port', 'auto-detected')}; "
-            f"data: {getattr(source, 'data_port', 'auto-detected')}."
+            return
+        self._recovery_count += 1
+        self._last_recovered_at = time.monotonic()
+        self._recovering.clear()
+        print(f"[INFO] mmWave radar reconnected after {detail}", flush=True)
+        self._publish(
+            MMWaveCaptureEvent(
+                "status",
+                f"reconnected ({self._recovery_count}x)",
+            )
         )
+        with self._frame_condition:
+            self._frame_condition.notify_all()
 
-    def _wait_until_streaming(
-        self,
-        source: RawIQFrameSource,
-        timeout_seconds: float = FIRST_IQ_FRAME_TIMEOUT_SECONDS,
-    ) -> bool:
-        """Require a valid I/Q frame before reporting the radar as ready."""
-        deadline = time.monotonic() + timeout_seconds
+    def _wait_until_streaming(self, source: RawIQFrameSource) -> bool:
+        """Require a valid I/Q frame before reporting the radar as ready.
+
+        The source raises by itself when no usable frame arrives in time.
+        """
         while not self._stop_event.is_set():
             if source.read_frames():
                 return True
-            if time.monotonic() >= deadline:
-                raise RuntimeError(
-                    self._stream_failure_message(source, "did not become ready")
-                )
         return False
 
     def _run(self) -> None:
@@ -506,76 +559,35 @@ class MMWaveCaptureService:
                 "Connecting, configuring, and validating IWR6843AOP radar...",
             )
         )
+        failure: str | None = None
+        became_ready = False
         try:
             self._frame_writer.validate_preconditions()
-            with RawIQFrameSource() as source:
-                if not self._wait_until_streaming(source):
-                    return
-
-                with RangeAngleSessionLogger(
-                    self.battery_level_percent,
-                    session_name=session_name,
-                    log_directory=self.logs_directory,
-                ) as logger:
-                    self._ready_event.set()
-                    self._publish(
-                        MMWaveCaptureEvent(
-                            "ready",
-                            "IWR6843AOP radar ready; valid I/Q stream confirmed",
+            with RawIQFrameSource(
+                on_link_event=self._handle_link_event,
+                should_stop=self._stop_event.is_set,
+            ) as source:
+                if self._wait_until_streaming(source):
+                    with RangeAngleSessionLogger(
+                        self.battery_level_percent,
+                        session_name=session_name,
+                        log_directory=self.logs_directory,
+                    ) as logger:
+                        became_ready = True
+                        self._ready_event.set()
+                        self._publish(
+                            MMWaveCaptureEvent(
+                                "ready",
+                                "IWR6843AOP radar ready; valid I/Q stream confirmed",
+                            )
                         )
-                    )
+                        self._capture_frames(source, logger)
+        except Exception as error:  # noqa: BLE001 - worker boundary
+            failure = str(error)
 
-                    frame_deadline: float | None = None
-                    while not self._stop_event.is_set():
-                        if not self._capture_enabled.wait(timeout=0.1):
-                            frame_deadline = None
-                            continue
-
-                        if self._discard_requested.is_set():
-                            source.discard_pending_data()
-                            self._discard_requested.clear()
-                            frame_deadline = (
-                                time.monotonic() + FIRST_IQ_FRAME_TIMEOUT_SECONDS
-                            )
-
-                        raw_frames = source.read_frames()
-                        if raw_frames:
-                            frame_deadline = (
-                                time.monotonic() + FIRST_IQ_FRAME_TIMEOUT_SECONDS
-                            )
-
-                        for raw_frame in raw_frames:
-                            if (
-                                self._stop_event.is_set()
-                                or not self._capture_enabled.is_set()
-                            ):
-                                break
-                            processed = self._processor.process(raw_frame)
-                            logger.write_frame(raw_frame, processed)
-                            chirp_number = None
-                            with self._frame_condition:
-                                if self._pending_chirp_frames:
-                                    chirp_number = self._pending_chirp_frames.popleft()
-                            if chirp_number is not None:
-                                self._frame_writer.write_chirp_frame(
-                                    processed,
-                                    chirp_number,
-                                )
-                                with self._frame_condition:
-                                    self._frame_condition.notify_all()
-                            self._publish(MMWaveCaptureEvent("frame", processed))
-
-                        if (
-                            frame_deadline is not None
-                            and time.monotonic() >= frame_deadline
-                        ):
-                            raise RuntimeError(
-                                self._stream_failure_message(
-                                    source,
-                                    "stopped during capture",
-                                )
-                            )
-
+        # Frames saved before a failure still belong to chirps the app keeps,
+        # so they get their marker and reference image like any other session.
+        try:
             self._frame_writer.finish()
             if self._frame_writer.frame_count:
                 generate_random_reference(
@@ -583,16 +595,54 @@ class MMWaveCaptureService:
                     frames_directory=self.frames_directory,
                     references_directory=self.references_directory,
                 )
-            self._publish(
-                MMWaveCaptureEvent(
-                    "stopped",
-                    f"Saved {self._frame_writer.frame_count} mmWave frame(s)",
-                )
-            )
         except Exception as error:  # noqa: BLE001 - worker boundary
-            self._publish(MMWaveCaptureEvent("error", str(error)))
-        finally:
-            self._capture_enabled.clear()
-            self._ready_event.clear()
-            with self._frame_condition:
-                self._frame_condition.notify_all()
+            failure = failure or f"mmWave outputs could not be completed: {error}"
+
+        if failure is not None:
+            self._publish(MMWaveCaptureEvent("error", failure))
+        elif became_ready:
+            saved = f"Saved {self._frame_writer.frame_count} mmWave frame(s)"
+            if self._recovery_count:
+                saved += f"; the radar was reconnected {self._recovery_count} time(s)"
+            self._publish(MMWaveCaptureEvent("stopped", saved))
+        self._capture_enabled.clear()
+        self._ready_event.clear()
+        self._recovering.clear()
+        with self._frame_condition:
+            self._frame_condition.notify_all()
+
+    def _capture_frames(
+        self,
+        source: RawIQFrameSource,
+        logger: RangeAngleSessionLogger,
+    ) -> None:
+        """Read the radar until stopped; keep frames only while capture is on."""
+        while not self._stop_event.is_set():
+            # Reading goes on between positions too. That keeps the link
+            # watched, so a radar that resets while the battery is being moved
+            # is back before the next position starts.
+            raw_frames = source.read_frames()
+            if not self._capture_enabled.is_set():
+                continue
+
+            if self._discard_requested.is_set():
+                # Frames from before this position must not open it.
+                self._discard_requested.clear()
+                source.discard_pending_data()
+                self._processor.reset()
+                continue
+
+            for raw_frame in raw_frames:
+                if self._stop_event.is_set() or not self._capture_enabled.is_set():
+                    break
+                processed = self._processor.process(raw_frame)
+                logger.write_frame(raw_frame, processed)
+                chirp_number = None
+                with self._frame_condition:
+                    if self._pending_chirp_frames:
+                        chirp_number = self._pending_chirp_frames.popleft()
+                if chirp_number is not None:
+                    self._frame_writer.write_chirp_frame(processed, chirp_number)
+                    with self._frame_condition:
+                        self._frame_condition.notify_all()
+                self._publish(MMWaveCaptureEvent("frame", processed))

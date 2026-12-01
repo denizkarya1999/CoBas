@@ -139,7 +139,10 @@ class LiveRangeAngleService:
             )
             video_recorder.validate_preconditions()
             with (
-                RawIQFrameSource() as source,
+                RawIQFrameSource(
+                    on_link_event=self._report_link_event,
+                    should_stop=self._stop_event.is_set,
+                ) as source,
                 RangeAngleSessionLogger(battery_level_percent) as logger,
             ):
                 recording_clock = PausableRecordingClock(
@@ -212,6 +215,14 @@ class LiveRangeAngleService:
                 self._video_thread.join()
             if not failed and self._video_error is None:
                 self._publish(LiveEvent("status", "Stopped"))
+
+    def _report_link_event(self, kind: str, detail: str) -> None:
+        """Show that the radar reset mid-capture and when it is streaming again."""
+        if kind == "lost":
+            message = f"Radar link lost ({detail}); reconnecting..."
+        else:
+            message = f"Radar reconnected after {detail}; recording continues"
+        self._publish(LiveEvent("status", message))
 
     def _offer_video_frame(self, frame: RangeAngleFrame) -> None:
         """Keep the recorder current without blocking USB1 acquisition."""

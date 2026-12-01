@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import CpuLimits  # noqa: F401, I001 - first: it must run before NumPy, OpenCV and PyTorch load
+
 import json
 import os
 import queue
@@ -1003,6 +1005,10 @@ class CoBasV1App:
                     )
                     if self.pulse_sequence_active:
                         self.abort_capture(f"mmWave capture failed: {event.payload}")
+                elif event.kind == "warning":
+                    # The radar reset mid-capture and is being reconnected.
+                    self.radar_info_label.config(text="mmWave: reconnecting")
+                    self.update_status(f"Status: {event.payload}", "● WARNING")
                 elif event.kind == "status":
                     self.radar_info_label.config(text=f"mmWave: {event.payload}")
                 elif event.kind == "stopped":
@@ -1693,6 +1699,9 @@ class CoBasV1App:
             "-t",
             duration,
             "-an",
+            # The radar is still running here; see CpuLimits for why not all cores.
+            "-threads",
+            str(CpuLimits.MAX_NUMERIC_THREADS),
             "-c:v",
             "libx264",
             "-preset",

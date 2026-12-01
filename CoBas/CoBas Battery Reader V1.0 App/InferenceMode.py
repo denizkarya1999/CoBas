@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from tkinter import ttk
 
+from CpuLimits import MAX_NUMERIC_THREADS
 from Style import COLORS
 from TouchUI import TouchDialog
 
@@ -30,8 +31,10 @@ MODE_COLLECT = "collect"
 MODE_INFER = "infer"
 MODE_ENVIRONMENT_VARIABLE = "COBAS_APP_MODE"
 
-MMWAVE_FRAME_TIMEOUT_SECONDS = 4.0
-INFERENCE_THREADS = 4
+# Long enough for a radar that resets mid-chirp to reconnect and deliver the frame.
+MMWAVE_FRAME_TIMEOUT_SECONDS = 6.0
+# Not one per core: see CpuLimits for what four busy cores do to the radar.
+INFERENCE_THREADS = MAX_NUMERIC_THREADS
 
 FAMILY_LABELS = {
     "mmwave_thermal_voice": "mmWave + Thermal + Voice",

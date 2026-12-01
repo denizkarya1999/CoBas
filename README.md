@@ -66,6 +66,39 @@ requirements files:
 `ffmpeg` and `gcc` must be on the system: the app uses `ffmpeg` for the thermal
 video and compiles the thermal camera driver with `gcc`.
 
+### Power
+
+Power the Pi from a 5 V 5 A USB-C supply (the official 27 W one). With a 3 A
+supply the Pi 5 allows its four USB ports 600 mA in total, and a model run
+makes the 5 V rail dip. The radar board then resets in the middle of a
+capture: it drops off USB and comes back unconfigured, and the kernel log
+shows `usb 1-1: USB disconnect` and `hwmon: Undervoltage detected!`. This is
+what "the mmWave shuts down mid-chirp" turned out to be on the lab's Pi, which
+reports a 3 A supply. A powered USB hub for the radar is the other remedy.
+
+```bash
+vcgencmd get_config usb_max_current_enable
+```
+
+prints `1` when the Pi has found a 5 A supply and `0` otherwise, and
+
+```bash
+vcgencmd get_throttled
+```
+
+has bit 16 set (`0x10000`) once an under-voltage has happened since boot.
+
+The app also copes with a weak supply by itself:
+
+- NumPy, OpenCV and PyTorch are held to two worker threads each
+  (`CpuLimits.py`). Four busy cores were what dipped the rail; with two an
+  estimate is no slower (about 170 ms a chirp instead of 240 ms on the Pi).
+- The radar driver reconnects on its own. When the board resets it reopens
+  both serial ports, sends the configuration again and carries on, so a reset
+  costs a second or two of radar frames instead of the capture. The status
+  line reads "mmWave radar reset; reconnecting. Check its USB power" while it
+  does. After six resets within a minute the capture stops with that advice.
+
 ### The thermal camera over USB
 
 The camera is an I2C sensor. It can sit on the Pi's I2C header (`/dev/i2c-1`,

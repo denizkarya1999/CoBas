@@ -60,6 +60,12 @@ def display_summary(result: CaptureResult) -> None:
         f"Logged {result.sample_count} complex sample(s) from "
         f"{result.frame_count} frame(s) to {result.log_path}"
     )
+    if result.recoveries:
+        print(
+            f"The radar reset and was reconnected {result.recoveries} time(s); "
+            "frames from those gaps are missing. Check its USB power.",
+            file=sys.stderr,
+        )
     if result.malformed_packets or result.discarded_bytes:
         print(
             f"Parser warning: {result.malformed_packets} malformed packet(s), "

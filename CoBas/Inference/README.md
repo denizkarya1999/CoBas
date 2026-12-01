@@ -201,9 +201,60 @@ and 4 radar frames.
   empty `Captures` folder. The launcher also stops Python writing
   `__pycache__` folders.
 
-Known and left as it is: a radar whose serial ports are present but whose
-firmware does not answer takes about 70 seconds to report the failure, and
-thermal Minimum/Maximum take effect only after "Apply".
+Known and left as it is: thermal Minimum/Maximum take effect only after
+"Apply".
+
+### Radar fixes (2026-12-01)
+
+The report was "the mmWave shuts down in the middle of the chirps". It
+reproduced on the Pi in Inference Mode: five estimates out of five stopped
+between chirp 2 and chirp 16 with "device reports readiness to read but
+returned no data". Each time the kernel logged `usb 1-1: USB disconnect` for
+the radar's CP2105, and the sensor came back unconfigured, so the whole radar
+board had reset. The Pi reports a 3 A supply (USB ports limited to 600 mA in
+total) and logged `Undervoltage detected!` during model runs. Radar alone,
+radar with the speaker, and radar with four busy Python loops never reset it;
+PyTorch running on all four cores did, 15 times in a minute at worst. The
+fault comes and goes: later the same day the same load did not reset it.
+
+- **A radar reset ended the capture.** The driver now reopens both ports,
+  sends the configuration again and carries on, for a dropped USB link and
+  for a sensor that goes quiet (no data for 1.5 s). Chirps that finished
+  during the gap get the first frames after it, and frame numbers keep
+  increasing across the restart. Six resets within a minute stop the capture
+  with advice about power. Checked on the real app with injected faults: a
+  20-chirp capture with a stall and a link drop saved 20 of 20 chirps, and a
+  12-chirp, 3-position capture with both faults during the reposition dialog
+  saved 12 of 12. Checked on two real resets as well: with the thread limit
+  below switched off, two 40-chirp estimates each lost the radar once, had it
+  back 1.2 s later and finished with 40 of 40 chirps.
+- **The model run caused the reset.** NumPy, OpenCV, PyTorch and the thermal
+  video's `ffmpeg` are held to two threads (`CpuLimits.py`). Peak core current
+  fell from about 9 A to 6.5 A and a chirp takes about 170 ms instead of
+  240 ms. Five 40-chirp estimates with the limit ran without a USB disconnect
+  in the kernel log; the next two, without it, had one each.
+- **A busy app lost radar frames.** One thread both read the port and
+  processed frames; a 0.65 s stall lost three frames to the kernel's 4 KiB
+  serial buffer. The port now has its own reader thread.
+- **Lost bytes produced a corrupted frame.** A packet shortened in transit was
+  decoded with shifted samples and the next frame was lost. Such a packet is
+  now dropped and the next one kept (checked with synthetic packets against
+  the old and the new parser).
+- **A silent radar looked configured.** A radar that answered nothing was
+  reported about 70 seconds later as "no frames", and a command the firmware
+  does not know was taken as accepted. Both now fail at once, the first within
+  5 seconds, naming the command.
+- **Notices to the screen could be dropped.** The queue to the UI kept 32
+  events and dropped the oldest, which could be "ready" or the error. It now
+  keeps every notice and only the newest frame.
+- **Smaller ones.** A stale frame from a sensor left running could count as
+  the new stream's first frame; the smoothing was reset from the UI thread
+  while the capture thread might be using it; frames saved before a radar
+  failure got no reference image; "stopped during capture" blamed the
+  firmware whatever the cause; `send_config.py` cut slow replies short.
+
+Not changed: the radar's chirp profile, so frames are comparable with the
+datasets already recorded.
 
 ## Screenshots
 
