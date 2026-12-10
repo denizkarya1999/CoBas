@@ -185,15 +185,17 @@ def default_model(choices):
 
 
 class ModelPickerDialog(TouchDialog):
-    PAGE_SIZE = 3
+    PAGE_SIZE = 3  # landscape; a portrait panel has room for more
+    PORTRAIT_PAGE_SIZE = 5  # five two-line regression entries still fit above the page row
 
     def __init__(self, parent, choices, selected=None):
         super().__init__(parent, "Choose a model", width=740, height=440)
         self.choices = list(choices)
         self.selected = selected
+        self.page_size = self.PORTRAIT_PAGE_SIZE if is_portrait() else self.PAGE_SIZE
         self.page = 0
         if self.selected in self.choices:
-            self.page = self.choices.index(self.selected) // self.PAGE_SIZE
+            self.page = self.choices.index(self.selected) // self.page_size
         ttk.Label(
             self.body,
             text="Models are read from the Inference models folder. The folder name is the fusion ratio.",
@@ -222,7 +224,7 @@ class ModelPickerDialog(TouchDialog):
     def render(self):
         for child in self.list_frame.winfo_children():
             child.destroy()
-        pages = max(1, (len(self.choices) + self.PAGE_SIZE - 1) // self.PAGE_SIZE)
+        pages = max(1, (len(self.choices) + self.page_size - 1) // self.page_size)
         self.page = max(0, min(self.page, pages - 1))
         if not self.choices:
             ttk.Label(
@@ -230,7 +232,7 @@ class ModelPickerDialog(TouchDialog):
                 text=f"No models found. Copy checkpoints into:\n{DEFAULT_MODELS_DIRECTORY}",
                 style="PanelText.TLabel", wraplength=self.text_width,
             ).pack(anchor="w")
-        for choice in self.choices[self.page * self.PAGE_SIZE:(self.page + 1) * self.PAGE_SIZE]:
+        for choice in self.choices[self.page * self.page_size:(self.page + 1) * self.page_size]:
             selected = choice == self.selected
             text = ("✓  " if selected else "") + choice.picker_label
             ttk.Button(
@@ -539,8 +541,8 @@ class InferenceEngine:
                 return  # A newer selection superseded this load.
             self.predictor = predictor
             self._loading = False
-        needs = ", ".join(predictor.requires())
-        self.post_ui(self.on_status, f"Model ready: {choice.short_label} (uses {needs})")
+        # The short label already names the inputs; a longer line is cut off on the portrait panel.
+        self.post_ui(self.on_status, f"Model ready: {choice.short_label}")
 
     # -- sessions and jobs ---------------------------------------------------
 

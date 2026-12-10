@@ -178,6 +178,8 @@ The models are not in the repository (about 45 MB each). Copy them to
 `CoBas/Inference/models/<folder>/<name>.pth`, keeping the folder names
 (`Standalone`, `1 - 1 Fusions`, `1 - 1 - 1 Fusions`, and so on): the folder name
 is the fusion ratio. Every model is a PyTorch checkpoint, `.pth` or `.pt`.
+The regression checkpoints go in the same folders under the file names the
+training notebooks gave them.
 
 ## Starting at boot
 
@@ -234,6 +236,16 @@ classes, 0 % to 100 % in steps of 10 %.
 | CoBas mmWave and Voice Fusion Model | mmWave and voice, fused | 1 - 1, 1 - 2, 2 - 1 |
 | CoBas Thermal and Voice Model | thermal and voice, fused | 1 - 1, 1 - 2, 2 - 1 |
 | CoBas mmWave Thermal Voice Fusion Model | all three, fused | 1 - 1 - 1, 1 - 1 - 2, 1 - 2 - 1, 2 - 1 - 1 |
+
+Since 2026-12-10 there are also 16 regression checkpoints, one for each model
+and ratio above, trained on the recordings of 2026-12-09. A regression model
+gives the level as a number such as 57.3 % instead of one of 11 classes. They
+sit in the same folders, and the app starts on the three-modal 1 - 1 - 1
+regression model. On 11 files of its training dataset each, the eleven models
+that use mmWave were off by 0.6 to 1.8 percentage points on average and the
+five that do not (thermal, voice and thermal with voice) by 3.6 to 9.1. The
+table and the checks on the touch panel are in the
+[inference README](CoBas/Inference/README.md#trained-checkpoints-2026-12-10).
 
 **What the accuracy figures mean.** The models were trained on recordings made
 on one day (2026-10-21), and the report below tests them on files from those

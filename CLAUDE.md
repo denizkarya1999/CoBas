@@ -59,9 +59,9 @@ The README's "What is in this repository" table lists every folder. The main one
   thermal camera, a USB speaker and a USB microphone. Local File Inference and the
   `cobas_inference` command line read files and need no sensor.
 - **The inference models are not in the repository.** `CoBas/Inference/.gitignore` ignores
-  `models/`. The 16 checkpoints (about 45 MB each) go in
+  `models/`. The 16 classifier checkpoints (about 45 MB each) go in
   `CoBas/Inference/models/<ratio folder>/<name>.pth`; the folder name is the fusion ratio.
-  Regression checkpoints (one output neuron, `"task": "regression"`) go in the same folders
+  The 16 regression checkpoints (one output neuron, `"task": "regression"`) go in the same folders
   under the notebooks' `<notebook name>_Run_<time>.pth` names; the inference README's
   "Regression models" section lists them.
   The README says the models are not in the repository, but one training checkpoint is tracked:

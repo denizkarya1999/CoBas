@@ -65,10 +65,15 @@ def file_models(choices):
 
 
 def default_file_model(choices):
-    """Prefer the thermal standalone model; otherwise the first choice."""
-    for choice in choices:
-        if choice.family == "thermal":
-            return choice
+    """Prefer the thermal standalone model; otherwise the first choice.
+
+    When regression models are installed too, the newest thermal one is taken,
+    as ``InferenceMode.default_model`` does for live estimates: they are the
+    later training, on the dataset the file browser opens in.
+    """
+    thermal = [choice for choice in choices if choice.family == "thermal"]
+    if thermal:
+        return max(thermal, key=lambda choice: (choice.regression, choice.run))
     return choices[0] if choices else None
 
 

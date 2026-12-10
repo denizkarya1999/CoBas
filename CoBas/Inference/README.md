@@ -422,7 +422,11 @@ the file name.
 In the app a regression model is listed with "Regression" and the local time
 of its training run, and its button reads "· Regr.". When the
 "1 - 1 - 1 Fusions" folder holds a three-modal regression model, the newest
-one is pre-selected at start instead of the classifier.
+one is pre-selected at start instead of the classifier. Local File Inference
+pre-selects the newest thermal regression model in the same way (since
+2026-12-10; before, it started on the thermal classifier). On a portrait panel
+the model picker shows five models per page instead of three, so the 32
+installed models take 7 pages instead of 11.
 
 Checked on the Raspberry Pi on 2026-12-09 with seven stand-in checkpoints
 written in the notebooks' save format (an untrained ResNet-18, so this proves
@@ -438,10 +442,88 @@ loading, input preparation, decoding and the screens, not accuracy):
   classifier session beside them behaved as before;
 - Local File Inference showed "Battery Level: 47.3%" for a thermal frame.
 
-The trained checkpoints were not run here: they are about 45 MB each, above
-the 10 MB the Drive connector downloads to the Pi. Three existed on Drive that
+The trained checkpoints were not run that day: three existed on Drive that
 evening (mmWave, thermal and voice standalone), under exactly the file names
 above.
+
+### Trained checkpoints (2026-12-10)
+
+The 16 trained regression checkpoints (one per classifier, 684 MB together)
+were downloaded on 2026-12-10 from the Drive folder "Regressional Learning"
+and placed in the ratio folders under `models`, beside the classifiers. All 16
+load with `torch.load(..., weights_only=True)`, say `"task": "regression"` and
+have one output neuron. They were trained on the "CoBas Mini Portable 11
+Batteries 4 Positions" dataset of 2026-12-09, which is the dataset on the Pi.
+
+Each model read 11 files of that dataset, one chirp per battery level (level
+number `i` of 0 to 10 takes position `(i mod 4) + 1`, chirp `3 + 2i`), through
+`Predictor.predict_paths`, on one core. "Validation error" is the mean absolute
+error the notebook stored in the checkpoint (`best_val_mae`); the other columns
+were measured here, in percentage points.
+
+| Models sub-folder | Model | Validation error | Mean error, 11 files | Largest error | Nearest level right |
+|---|---|---|---|---|---|
+| Standalone | mmWave | 1.30 | 1.69 | 4.4 | 11 of 11 |
+| Standalone | Thermal | 13.79 | 9.08 | 26.7 | 5 of 11 |
+| Standalone | Voice | 10.83 | 5.35 | 17.8 | 6 of 11 |
+| 1 - 1 Fusions | mmWave + Thermal | 1.74 | 0.57 | 1.6 | 11 of 11 |
+| 1 - 1 Fusions | mmWave + Voice | 1.93 | 1.76 | 5.0 | 10 of 11 |
+| 1 - 1 Fusions | Thermal + Voice | 11.60 | 3.56 | 14.8 | 8 of 11 |
+| 1 - 2 Fusions | mmWave + Thermal | 2.65 | 1.33 | 3.0 | 11 of 11 |
+| 1 - 2 Fusions | mmWave + Voice | 2.20 | 1.47 | 3.1 | 11 of 11 |
+| 1 - 2 Fusions | Thermal + Voice | 11.08 | 4.09 | 13.1 | 8 of 11 |
+| 2 - 1 Fusions | mmWave + Thermal | 1.41 | 1.05 | 3.5 | 11 of 11 |
+| 2 - 1 Fusions | mmWave + Voice | 1.92 | 1.04 | 2.2 | 11 of 11 |
+| 2 - 1 Fusions | Thermal + Voice | 10.88 | 3.72 | 15.3 | 9 of 11 |
+| 1 - 1 - 1 Fusions | mmWave + Thermal + Voice | 2.37 | 0.91 | 1.8 | 11 of 11 |
+| 1 - 1 - 2 Fusions | mmWave + Thermal + Voice | 2.59 | 1.60 | 4.6 | 11 of 11 |
+| 1 - 2 - 1 Fusions | mmWave + Thermal + Voice | 2.35 | 1.43 | 3.0 | 11 of 11 |
+| 2 - 1 - 1 Fusions | mmWave + Thermal + Voice | 1.98 | 0.96 | 2.0 | 11 of 11 |
+| | **All 16 models** | | | | **156 of 176 (88.6 %)** |
+
+Every model's error on these files is at or below its validation error, apart
+from the mmWave standalone (1.69 against 1.30), so the app prepares the inputs
+the way the notebooks did. The five models without mmWave (thermal, voice and
+the three Thermal + Voice ratios) are the weak ones, in the notebooks' own
+validation figures as well; they account for all but one of the 20 files whose
+nearest level was wrong. About 70 % of
+the dataset is the training split and many of its mmWave frames are copies of
+one another, so these figures show that the app runs the models as trained.
+They do not show how the models do on a new recording day. One chirp took
+about 0.2 s on one core, and 0.63 s for the mmWave standalone.
+
+Two recipe questions were settled on the same 11 files:
+
+- **mmWave + Thermal, 1 - 2 and 2 - 1.** These two checkpoints describe
+  themselves as "mmWave min-max to [0, 1], Thermal scaled to [0, 1]" with
+  ImageNet normalization, as their classifiers do, and the loader warns about
+  it. The registry recipe (/255, 0–1 only) is the one that fits: mean error
+  1.33 and 1.05, against 50.0 and 33.4 with the stored description.
+- **Thermal + Voice, 1 - 2 and 2 - 1.** These checkpoints store no fusion
+  weights, so the folder name is read thermal first. That is right: mean error
+  4.09 and 3.72, against 32.8 and 27.3 with the ratio the other way round.
+
+The real app was run on the touch panel (portrait) the same day:
+
+- At start the three-modal 1 - 1 - 1 regression model was pre-selected. A live
+  estimate of three chirps on the radar, thermal camera, speaker and
+  microphone took 9.8 s and showed "Battery Level: 44.9%" (chirps 45.0, 45.4
+  and 44.2). With a ground truth set, the match log was written with the
+  estimate, nearest level and error of each chirp.
+- One-chirp live estimates with the mmWave standalone and the 2 - 1 mmWave +
+  Thermal regression models took 4.9 s and 5.3 s and showed 51.7% and 32.1%.
+  The level of the battery in front of the sensors was not recorded, so these
+  three runs show that live estimates work, not that the numbers are right.
+- Local File Inference read a 60 % thermal frame as 51.3%, an 80 % voice
+  recording as 76.6%, a 30 % mmWave frame as 29.5% and a 70 % three-modal
+  fused image as 68.2%, each with its own regression model. The fused image
+  gave the same 68.2% as its chirp through `predict_paths`.
+
+Two things were corrected in the app during this check. The status line
+"Model ready: …" ran onto a second line that the portrait panel cut off; it
+now ends after the model's name. Local File Inference started on the thermal
+classifier, which was trained on the October recordings and read the 60 %
+thermal frame above as "80%"; it now starts on the thermal regression model.
 
 ## Inference report
 
