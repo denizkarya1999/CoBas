@@ -721,6 +721,139 @@ The summary, the error by battery level and all 1,848 estimates are in the
 Drive folder "Local Test Dataset Inference", as
 `test_split_results_20261210_123429.txt` and
 `test_split_predictions_20261210_123429.csv`. They are not kept on the Pi.
+Three tables made from them are in the same folder: `test_split_table_by_model.csv`,
+`test_split_table_by_battery_level.csv` and
+`test_split_table_model_by_battery_level.csv`.
+
+### Real-time results on unseen data (2026-12-10)
+
+On 2026-12-10, between 13:45 and 15:11, the eleven batteries (0 % to 100 %)
+were each put in front of the device and run through
+[Automated Real World Inference](#automated-real-world-inference-2026-12-10)
+with 10 chirps per model: 16 models × 10 chirps × 11 batteries = 1,760 chirps.
+This was one day after the training recordings were made, on the same device.
+None of these chirps existed when the models were trained.
+
+- All 1,760 chirps were estimated, and every chirp passed the input check with
+  no note: each model was given exactly its own inputs at the trained sizes.
+  Each battery took 5 min 56 s to 6 min 4 s.
+- The batteries were run in this order: 0 %, 40 %, 10 %, 20 %, 30 %, 50 %,
+  60 %, 70 %, 80 %, 90 %, 100 %. A second run of the 40 % battery, stopped at
+  the second model, is left out.
+- A chirp is right when the battery level nearest to its estimate is the
+  battery's level. Errors are in percentage points.
+
+**Result: the models do not follow the battery level.** 189 of the 1,760 chirps
+were right (10.7 %), where one level in eleven is 9.1 %. The mean error was
+25.6 points; answering "50 %" for every chirp would give 27.3. 86.6 % of all
+estimates lie between 30 % and 70 %, whichever battery was measured.
+
+Models, highest accuracy first, with their accuracy on the test split beside it:
+
+| Rank | Models sub-folder | Model | Right of 110 | Accuracy | Mean error | Lowest–highest average reading | Test split accuracy |
+|---|---|---|---|---|---|---|---|
+| 1 | 2 - 1 Fusions | mmWave + Voice | 24 | 21.8 % | 24.5 | 39–65 % | 95.8 % |
+| 2 | 2 - 1 - 1 Fusions | mmWave + Thermal + Voice | 22 | 20.0 % | 22.0 | 35–72 % | 92.4 % |
+| 3 | 2 - 1 Fusions | Thermal + Voice | 17 | 15.5 % | 23.1 | 6–73 % | 40.9 % |
+| 4 | 2 - 1 Fusions | mmWave + Thermal | 17 | 15.5 % | 24.8 | 38–62 % | 94.1 % |
+| 5 | 1 - 2 Fusions | mmWave + Voice | 16 | 14.5 % | 25.6 | 29–61 % | 92.4 % |
+| 6 | 1 - 1 Fusions | Thermal + Voice | 14 | 12.7 % | 25.1 | 13–72 % | 34.5 % |
+| 7 | 1 - 2 Fusions | Thermal + Voice | 13 | 11.8 % | 26.7 | 13–76 % | 39.1 % |
+| 8 | 1 - 1 Fusions | mmWave + Voice | 12 | 10.9 % | 27.0 | 36–63 % | 94.1 % |
+| 9 | 1 - 2 - 1 Fusions | mmWave + Thermal + Voice | 10 | 9.1 % | 25.1 | 41–65 % | 83.9 % |
+| 10 | 1 - 1 - 1 Fusions | mmWave + Thermal + Voice | 9 | 8.2 % | 23.8 | 37–63 % | 90.7 % |
+| 11 | Standalone | Voice | 8 | 7.3 % | 31.6 | 42–72 % | 23.6 % |
+| 12 | 1 - 1 - 2 Fusions | mmWave + Thermal + Voice | 7 | 6.4 % | 24.4 | 34–64 % | 80.5 % |
+| 13 | 1 - 2 Fusions | mmWave + Thermal | 6 | 5.5 % | 26.8 | 21–56 % | 86.4 % |
+| 14 | 1 - 1 Fusions | mmWave + Thermal | 5 | 4.5 % | 24.4 | 31–67 % | 89.8 % |
+| 15 | Standalone | Thermal | 5 | 4.5 % | 25.4 | 18–46 % | 28.2 % |
+| 16 | Standalone | mmWave | 4 | 3.6 % | 29.8 | 42–62 % | 99.2 % |
+| | | **All 16 models** | **189 of 1,760** | **10.7 %** | **25.6** | | 73.7 % |
+
+Models with the same accuracy are ordered by the lower mean error. "Average
+reading" is the mean of a model's ten estimates for one battery; the column
+gives the lowest and the highest of its eleven averages. A model that followed
+the level would run from about 0 % to about 100 %. Fitting a line through a
+model's eleven averages gives a slope between −0.09 and 0.38, where 1 would be
+right. The mmWave standalone, the best model on the test split, reads between
+42 % and 62 % for every battery.
+
+By battery level, all 16 models together:
+
+| Battery | Average reading | Lowest–highest model average | Right of 160 | Mean error |
+|---|---|---|---|---|
+| 0 % | 36.5 % | 6–56 % | 4 | 36.5 |
+| 10 % | 51.4 % | 33–76 % | 0 | 41.4 |
+| 20 % | 48.5 % | 35–69 % | 0 | 28.5 |
+| 30 % | 54.5 % | 36–72 % | 4 | 24.6 |
+| 40 % | 32.0 % | 9–49 % | 63 | 10.6 |
+| 50 % | 56.7 % | 36–67 % | 42 | 10.1 |
+| 60 % | 54.6 % | 41–68 % | 48 | 8.6 |
+| 70 % | 54.4 % | 40–72 % | 24 | 16.6 |
+| 80 % | 60.9 % | 45–73 % | 4 | 19.2 |
+| 90 % | 49.9 % | 39–59 % | 0 | 40.1 |
+| 100 % | 54.2 % | 42–69 % | 0 | 45.8 |
+| **All** | 50.3 % | | **189 of 1,760** | **25.6** |
+
+153 of the 189 right answers are at 40 %, 50 % and 60 %, where a mid-range
+reading happens to be the battery's level. No chirp was right at 10 %, 20 %,
+90 % or 100 %.
+
+Every model at every battery: the average reading in percent, with the chirps
+right out of 10 in brackets where there were any.
+
+| Model | 0 | 10 | 20 | 30 | 40 | 50 | 60 | 70 | 80 | 90 | 100 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| mmWave | 56 | 53 | 62 | 44 | 49 | 45 (4) | 51 | 42 | 49 | 46 | 54 |
+| Thermal | 18 | 33 | 36 | 36 (4) | 25 | 36 (1) | 41 | 40 | 46 | 42 | 45 |
+| Voice | 50 | 47 | 54 | 72 | 42 (3) | 54 (2) | 55 (3) | 49 | 45 | 48 | 42 |
+| mmWave + Thermal 1 - 1 | 31 | 48 | 45 | 52 | 32 (3) | 67 | 52 (2) | 53 | 58 | 54 | 56 |
+| mmWave + Thermal 1 - 2 | 21 | 48 | 47 | 51 | 27 | 46 (6) | 47 | 42 | 56 | 39 | 44 |
+| mmWave + Thermal 2 - 1 | 38 | 54 | 51 | 60 | 43 (8) | 53 (7) | 53 (2) | 51 | 62 | 56 | 56 |
+| mmWave + Voice 1 - 1 | 53 | 44 | 39 | 53 | 36 (7) | 63 | 55 (5) | 45 | 60 | 43 | 46 |
+| mmWave + Voice 1 - 2 | 42 | 48 | 41 | 56 | 29 | 51 (9) | 55 (7) | 51 | 61 | 45 | 47 |
+| mmWave + Voice 2 - 1 | 45 | 50 | 42 | 61 | 39 (10) | 54 (7) | 56 (7) | 54 | 65 | 49 | 51 |
+| Thermal + Voice 1 - 1 | 15 | 64 | 67 | 61 | 13 | 57 (4) | 68 (2) | 72 (8) | 65 | 53 | 69 |
+| Thermal + Voice 1 - 2 | 13 | 76 | 69 | 66 | 15 | 65 (1) | 66 (4) | 72 (7) | 69 (1) | 53 | 69 |
+| Thermal + Voice 2 - 1 | 6 (4) | 63 | 63 | 54 | 9 | 66 (1) | 67 (3) | 69 (6) | 73 (3) | 59 | 69 |
+| Three-modal 1 - 1 - 1 | 40 | 42 | 41 | 49 | 37 (9) | 59 | 46 | 53 | 63 | 47 | 51 |
+| Three-modal 1 - 1 - 2 | 53 | 47 | 45 | 51 | 34 (3) | 61 | 54 (4) | 58 | 64 | 53 | 55 |
+| Three-modal 1 - 2 - 1 | 45 | 55 | 41 | 53 | 41 (10) | 64 | 49 | 55 | 65 | 52 | 52 |
+| Three-modal 2 - 1 - 1 | 56 | 50 | 35 | 53 | 40 (10) | 67 | 60 (9) | 63 (3) | 72 | 58 | 61 |
+| **Right of 160** | **4** | **0** | **0** | **4** | **63** | **42** | **48** | **24** | **4** | **0** | **0** |
+
+In 138 of the 176 combinations of model and battery no chirp was right; 3 had
+all ten right, all at 40 %.
+
+What the runs show about the cause:
+
+- **Not the app.** Every chirp was estimated from the inputs its model was
+  trained on, and on the test split the same Pi gives the notebooks' own
+  figures (above).
+- **Not noise.** The ten chirps of one model on one battery agree with one
+  another: their standard deviation averages 1.2 to 8.7 points per model. The
+  readings are steady and wrong.
+- **Recordings, not level.** The models read the test split of their training
+  recordings well and a new session of the same battery levels at chance. The
+  October classifiers behaved the same way on a second day (Phase 1 results,
+  below).
+
+One pattern points at what the models may have learned instead. This is a
+reading of the figures, not something these runs prove. The 0 % battery was
+run first and the 40 % battery second, and the three Thermal + Voice models
+read those two alike (6 % to 15 %) while they read 10 %, 20 %, 30 % and 50 % at
+54 % to 76 %. In the training dataset, 0 % and 40 % are the two levels that
+were recorded again in a separate evening session. The models may be telling
+recording sessions apart rather than battery levels. Testing that needs several
+recording sessions per level on different days, with a whole session held out.
+
+The sensor inputs of these runs were not kept: Inference Mode deletes them
+after every estimate, so the chirps themselves cannot be looked at again. The
+eleven reports and per-chirp tables (`automated_inference_<level>_Percent_20261210_<time>.txt`
+and `.csv`) are in the Drive folder "Real-Time Unseen Battery Level
+Inference", with three tables made from them: `real_time_table_by_model.csv`,
+`real_time_table_by_battery_level.csv` and
+`real_time_table_model_by_battery_level.csv`. They are not kept on the Pi.
 
 ## Inference report
 

@@ -270,15 +270,37 @@ not a test on a new day. The tables are in the
 checks on the touch panel
 [above them](CoBas/Inference/README.md#trained-checkpoints-2026-12-10).
 
+**Real-time results on unseen data.** The same day, a day after the training
+recordings, the eleven batteries were each run through Automated Real World
+Inference with 10 chirps per model: 1,760 chirps that did not exist when the
+models were trained. The models did not follow the battery level. 189 chirps
+were right (10.7 %, where one level in eleven is 9.1 %), and the mean error
+was 25.6 points, against 27.3 for answering "50 %" every time. 86.6 % of all
+estimates lie between 30 % and 70 % whichever battery was measured.
+
+| | Test split (same recordings) | Real time (new session) |
+|---|---|---|
+| Chirps right, all 16 models | 1,362 of 1,848 (73.7 %) | 189 of 1,760 (10.7 %) |
+| Mean error, all 16 models | 4.7 points | 25.6 points |
+| Best model | mmWave standalone, 99.2 % | mmWave + Voice 2 - 1, 21.8 % |
+| mmWave standalone | 99.2 % | 3.6 % |
+| Lowest model | Voice standalone, 23.6 % | mmWave standalone, 3.6 % |
+
+Every chirp was estimated from the right inputs, and the ten chirps of one
+model on one battery agree with one another, so the app and noise are not the
+cause. The tables by model and by battery level are in the
+[inference README](CoBas/Inference/README.md#real-time-results-on-unseen-data-2026-12-10).
+
 **What the accuracy figures mean.** The inference report below is the test of
 the 16 older classifiers and is kept as a record of them. They were trained on
 recordings made on one day (2026-10-21), and the report tests them on files
 from those same recordings. On recordings from a different day, tested on
 2026-11-07, they were at chance (about 9 %); the figures are in the
 [inference README](CoBas/Inference/README.md#phase-1-results-2026-11-07-raspberry-pi-5).
-The regression models have likewise been tested only on chirps from their own
-recording day. The app and its pipeline work; the models need more recording
-sessions before their readings can be trusted on a new day.
+The regression models did the same: good on the test split of their own
+recordings, at chance on a new session the next day. The app and its pipeline
+work; the models need more recording sessions before their readings can be
+trusted outside the recordings they were trained on.
 
 ## Inference report
 
