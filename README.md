@@ -241,11 +241,21 @@ Since 2026-12-10 there are also 16 regression checkpoints, one for each model
 and ratio above, trained on the recordings of 2026-12-09. A regression model
 gives the level as a number such as 57.3 % instead of one of 11 classes. They
 sit in the same folders, and the app starts on the three-modal 1 - 1 - 1
-regression model. On 11 files of its training dataset each, the eleven models
-that use mmWave were off by 0.6 to 1.8 percentage points on average and the
-five that do not (thermal, voice and thermal with voice) by 3.6 to 9.1. The
-table and the checks on the touch panel are in the
-[inference README](CoBas/Inference/README.md#trained-checkpoints-2026-12-10).
+regression model.
+
+On 2026-12-10 all 16 read the test split their training notebooks held out,
+10 % of the dataset (110 or 118 chirps per model). For 1,362 of the 1,848
+estimates the nearest battery level was the true one (73.7 %); that is what
+"right" means here. The eleven models that use mmWave got
+80.5 % to 99.2 % of their chirps right, with a mean error of 1.0 to 2.8
+percentage points. The five that do not (thermal, voice and thermal with
+voice) got 23.6 % to 40.9 % right, with a mean error of 9.7 to 12.8. The Pi
+gives the same figures as the notebooks did in Colab. The test chirps come
+from the same recording day and positions as the training chirps, so this is
+not a test on a new day. The tables are in the
+[inference README](CoBas/Inference/README.md#test-split-2026-12-10), with the
+checks on the touch panel
+[above them](CoBas/Inference/README.md#trained-checkpoints-2026-12-10).
 
 **What the accuracy figures mean.** The models were trained on recordings made
 on one day (2026-10-21), and the report below tests them on files from those

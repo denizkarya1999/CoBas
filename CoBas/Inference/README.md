@@ -525,6 +525,86 @@ now ends after the model's name. Local File Inference started on the thermal
 classifier, which was trained on the October recordings and read the 60 %
 thermal frame above as "80%"; it now starts on the thermal regression model.
 
+### Test split (2026-12-10)
+
+The training notebooks hold out 10 % of every battery level as a test split
+that is used neither to train a model nor to choose its best epoch. On
+2026-12-10 all 16 regression checkpoints read that split on the Raspberry Pi,
+through `Predictor.predict_paths`, on one core (PyTorch 2.15.0, 9.0 minutes).
+
+The split was rebuilt on the Pi with the notebooks' own function
+(`assign_sample_splits`, `SEED = 42`), taken from the executed notebooks in the
+Drive folder "Regression-Based Learning". It gives the same counts the
+notebooks printed:
+
+- **Models without mmWave** (thermal, voice, Thermal + Voice): 770 chirps to
+  train, 220 to validate and 110 to test, 10 per level.
+- **Models with mmWave:** 762, 220 and 118. A mmWave frame and its copies stay
+  in one split, so 10 %, 20 %, 70 % and 100 % give 12 test chirps instead
+  of 10. Of the 118 test frames, 68 are live recordings and 50 are copies of
+  live frames (`mmWave_frame_status.csv` in the dataset).
+
+A chirp is right when the battery level nearest to the estimate is the true
+level, which is the notebooks' accuracy. Errors are in percentage points.
+
+| Models sub-folder | Model | Chirps | Right | Accuracy | Mean error | RMSE | Largest error |
+|---|---|---|---|---|---|---|---|
+| Standalone | mmWave | 118 | 117 | 99.15 % | 1.010 | 1.527 | 9.10 |
+| Standalone | Thermal | 110 | 31 | 28.18 % | 12.781 | 17.714 | 64.18 |
+| Standalone | Voice | 110 | 26 | 23.64 % | 11.875 | 15.902 | 66.34 |
+| 1 - 1 Fusions | mmWave + Thermal | 118 | 106 | 89.83 % | 2.191 | 2.907 | 8.07 |
+| 1 - 1 Fusions | mmWave + Voice | 118 | 111 | 94.07 % | 1.995 | 2.895 | 16.25 |
+| 1 - 1 Fusions | Thermal + Voice | 110 | 38 | 34.55 % | 10.222 | 15.921 | 73.78 |
+| 1 - 2 Fusions | mmWave + Thermal | 118 | 102 | 86.44 % | 2.821 | 3.740 | 11.91 |
+| 1 - 2 Fusions | mmWave + Voice | 118 | 109 | 92.37 % | 2.419 | 3.474 | 21.05 |
+| 1 - 2 Fusions | Thermal + Voice | 110 | 43 | 39.09 % | 9.658 | 13.490 | 53.39 |
+| 2 - 1 Fusions | mmWave + Thermal | 118 | 111 | 94.07 % | 1.872 | 2.523 | 11.71 |
+| 2 - 1 Fusions | mmWave + Voice | 118 | 113 | 95.76 % | 1.697 | 2.445 | 13.75 |
+| 2 - 1 Fusions | Thermal + Voice | 110 | 45 | 40.91 % | 9.702 | 14.368 | 61.04 |
+| 1 - 1 - 1 Fusions | mmWave + Thermal + Voice | 118 | 107 | 90.68 % | 2.290 | 3.107 | 13.68 |
+| 1 - 1 - 2 Fusions | mmWave + Thermal + Voice | 118 | 95 | 80.51 % | 2.667 | 3.758 | 16.28 |
+| 1 - 2 - 1 Fusions | mmWave + Thermal + Voice | 118 | 99 | 83.90 % | 2.688 | 3.915 | 17.21 |
+| 2 - 1 - 1 Fusions | mmWave + Thermal + Voice | 118 | 109 | 92.37 % | 2.058 | 2.822 | 12.23 |
+| | **All 16 models** | **1,848** | **1,362** | **73.7 %** | | | |
+
+The eleven models that use mmWave got 1,179 of 1,298 chirps right (90.8 %);
+the five that do not got 183 of 550 (33.3 %). Those five are furthest off at
+the ends of the range: at 100 % the three Thermal + Voice models got 0 of 10
+right, with mean errors of 23.8 to 34.3.
+
+The Pi gives the test reports the notebooks printed in Colab for the same
+checkpoints. All 16 accuracies are equal, and the mean errors agree to 0.001
+for 15 models; the 1 - 2 - 1 three-modal model reads 2.688 here against 2.692
+in Colab. The app therefore prepares every input the way the notebooks did.
+
+The mmWave models on the 68 test chirps whose mmWave frame is a live
+recording, with the copies left out:
+
+| Models sub-folder | Model | Right of 68 | Accuracy | Mean error |
+|---|---|---|---|---|
+| Standalone | mmWave | 67 | 98.53 % | 1.079 |
+| 1 - 1 Fusions | mmWave + Thermal | 60 | 88.24 % | 2.286 |
+| 1 - 1 Fusions | mmWave + Voice | 62 | 91.18 % | 2.263 |
+| 1 - 2 Fusions | mmWave + Thermal | 58 | 85.29 % | 2.937 |
+| 1 - 2 Fusions | mmWave + Voice | 61 | 89.71 % | 2.531 |
+| 2 - 1 Fusions | mmWave + Thermal | 61 | 89.71 % | 2.101 |
+| 2 - 1 Fusions | mmWave + Voice | 64 | 94.12 % | 1.894 |
+| 1 - 1 - 1 Fusions | mmWave + Thermal + Voice | 61 | 89.71 % | 2.584 |
+| 1 - 1 - 2 Fusions | mmWave + Thermal + Voice | 54 | 79.41 % | 2.851 |
+| 1 - 2 - 1 Fusions | mmWave + Thermal + Voice | 54 | 79.41 % | 2.888 |
+| 2 - 1 - 1 Fusions | mmWave + Thermal + Voice | 61 | 89.71 % | 2.263 |
+| | **All 11 models** | **663 of 748** | **88.6 %** | |
+
+What these figures do not show: the test chirps were recorded on the same day
+and in the same battery positions as the training chirps, about one chirp in
+ten of every position. They measure how well a model reads chirps it has not
+seen from recordings it has seen, not how it does on a new recording day.
+
+The summary, the error by battery level and all 1,848 estimates are in the
+Drive folder "Local Test Dataset Inference", as
+`test_split_results_20261210_123429.txt` and
+`test_split_predictions_20261210_123429.csv`. They are not kept on the Pi.
+
 ## Inference report
 
 [INFERENCE_REPORT.md](INFERENCE_REPORT.md) is the latest full test of the app's
