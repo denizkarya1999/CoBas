@@ -4,6 +4,10 @@ Data Collection Mode is the app as it always was. Inference Mode reuses the
 exact same chirp capture path, then hands each finished chirp (thermal PNG,
 mmWave JPG, voice WAV) to the selected fusion model from ``CoBas/Inference``
 and shows the estimated battery level on screen.
+
+The model is either a classifier (one of eleven levels, shown as '60%') or a
+regression model (the level as a number, shown as '57.3%'); the checkpoint
+says which, and ``cobas_inference.Predictor`` hides the difference.
 """
 
 from __future__ import annotations
@@ -14,7 +18,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from tkinter import ttk
 
@@ -108,18 +112,38 @@ class ModelChoice:
     family: str
     modalities: tuple
     label: str
+    regression: bool = False  # judged from the file name; the checkpoint has the last word when it loads
+    run: str = ""  # a regression notebook's run time, e.g. '20261210T015012_123456Z'
 
     @property
     def short_label(self) -> str:
-        """Compact form for a touch button: '1-1-1 · mmWave+Thermal+Voice'."""
+        """Compact form for a touch button: '1-1-1 · mmWave+Thermal+Voice', with ' · Regr.' for a regression model."""
         ratio = self.path.parent.name.replace(" Fusions", "").replace(" - ", "-").strip()
         family = FAMILY_LABELS.get(self.family, self.family).replace(" + ", "+")
-        return f"{ratio} · {family}"
+        return f"{ratio} · {family}" + (" · Regr." if self.regression else "")
+
+    @property
+    def picker_label(self) -> str:
+        """The label for the model picker: a regression model gets a second line, which a narrow panel would cut off."""
+        if not self.regression:
+            return self.label
+        family = FAMILY_LABELS.get(self.family, self.family)
+        trained = f" · run of {format_run(self.run)}" if self.run else ""
+        return f"{self.path.parent.name} · {family}\nRegression{trained}"
+
+
+def format_run(run):
+    """A regression notebook's run time in local time: '20261210T015012_123456Z' -> '2026-12-09 20:50' in Detroit."""
+    try:
+        started = datetime.strptime(run[:15], "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return run  # a renamed file: show what is there
+    return started.astimezone().strftime("%Y-%m-%d %H:%M")
 
 
 def discover_models(models_directory=DEFAULT_MODELS_DIRECTORY):
-    """List PyTorch checkpoints (.pth or .pt) with a known recipe."""
-    from cobas_inference.specs import is_model_file, spec_for_model_file
+    """List PyTorch checkpoints (.pth or .pt) with a known recipe: classifiers and regression models."""
+    from cobas_inference.specs import is_model_file, regression_run, spec_for_model_file
 
     models_directory = Path(models_directory)
     if not models_directory.is_dir():
@@ -133,18 +157,30 @@ def discover_models(models_directory=DEFAULT_MODELS_DIRECTORY):
         except KeyError:
             continue
         family_label = FAMILY_LABELS.get(spec.family, spec.family)
-        label = f"{path.parent.name} · {family_label} ({path.suffix[1:]})"
-        choices.append(ModelChoice(path, spec.family, spec.modalities, label))
+        run = regression_run(path)
+        if run is None:
+            label = f"{path.parent.name} · {family_label} ({path.suffix[1:]})"
+        else:  # the run time tells two trainings of one notebook apart
+            trained = f", run of {format_run(run[1])}" if run[1] else ""
+            label = f"{path.parent.name} · {family_label} · Regression ({path.suffix[1:]}{trained})"
+        choices.append(ModelChoice(path, spec.family, spec.modalities, label, run is not None, run[1] if run else ""))
     # Three-modal first, then two-modal, then standalone; within a group by folder name.
-    choices.sort(key=lambda choice: (-len(choice.modalities), choice.path.parent.name, choice.family))
+    # A family's classifier comes before its regression models, and those are oldest run first.
+    choices.sort(key=lambda choice: (-len(choice.modalities), choice.path.parent.name, choice.family,
+                                     choice.regression, choice.run))
     return choices
 
 
 def default_model(choices):
-    """Prefer the equal-weight three-modal checkpoint; otherwise the first choice."""
-    for choice in choices:
-        if choice.family == "mmwave_thermal_voice" and choice.path.parent.name.startswith("1 - 1 - 1"):
-            return choice
+    """Prefer the equal-weight three-modal checkpoint; otherwise the first choice.
+
+    When that folder holds regression models too, the newest of them is taken:
+    they are the later training.
+    """
+    preferred = [choice for choice in choices
+                 if choice.family == "mmwave_thermal_voice" and choice.path.parent.name.startswith("1 - 1 - 1")]
+    if preferred:
+        return max(preferred, key=lambda choice: (choice.regression, choice.run))
     return choices[0] if choices else None
 
 
@@ -196,7 +232,7 @@ class ModelPickerDialog(TouchDialog):
             ).pack(anchor="w")
         for choice in self.choices[self.page * self.PAGE_SIZE:(self.page + 1) * self.PAGE_SIZE]:
             selected = choice == self.selected
-            text = ("✓  " if selected else "") + choice.label
+            text = ("✓  " if selected else "") + choice.picker_label
             ttk.Button(
                 self.list_frame, text=text,
                 style="Primary.TButton" if selected else "Tool.TButton",
@@ -263,11 +299,16 @@ class GroundTruthDialog(TouchDialog):
 
 @dataclass
 class ChirpOutcome:
-    """What one chirp of an estimate came to: a level, or the reason there is none."""
+    """What one chirp of an estimate came to: a level, or the reason there is none.
+
+    ``label`` is the level it counts as ('50%'). A regression model also gives
+    ``percent``, its estimate as a number; a classifier gives ``confidence``.
+    """
     chirp: int
     label: str | None = None
-    confidence: float = 0.0
+    confidence: float | None = None
     problem: str | None = None
+    percent: float | None = None
 
 
 @dataclass
@@ -280,6 +321,7 @@ class MatchLog:
     started_at: datetime
     outcomes: list = field(default_factory=list)
     final_label: str | None = None
+    final_text: str | None = None  # a regression model's combined estimate as a number, e.g. '47.9%'
 
     def is_match(self, label):
         return label is not None and level_of(label) == self.ground_truth
@@ -288,16 +330,31 @@ class MatchLog:
     def matched(self):
         return sum(1 for outcome in self.outcomes if self.is_match(outcome.label))
 
+    @property
+    def errors(self):
+        """Regression: how far each estimate is from the ground truth, in percentage points."""
+        return [abs(outcome.percent - self.ground_truth) for outcome in self.outcomes if outcome.percent is not None]
+
+    @property
+    def mean_error(self):
+        errors = self.errors
+        return sum(errors) / len(errors) if errors else None
+
     def summary(self):
-        return f"{self.matched} of {len(self.outcomes)} chirps matched {self.ground_truth}%"
+        text = f"{self.matched} of {len(self.outcomes)} chirps matched {self.ground_truth}%"
+        if self.mean_error is not None:
+            text += f", mean error {self.mean_error:.1f}"
+        return text
 
     def text(self):
         total = len(self.outcomes)
         estimated = sum(1 for outcome in self.outcomes if outcome.label is not None)
         share = f" ({self.matched / total:.0%})" if total else ""
+        regression = self.mean_error is not None
         final = "none"
         if self.final_label is not None:
-            final = f"{self.final_label} ({'match' if self.is_match(self.final_label) else 'no match'})"
+            verdict = "match" if self.is_match(self.final_label) else "no match"
+            final = f"{self.final_text}, nearest level {self.final_label} ({verdict})" if regression else f"{self.final_label} ({verdict})"
         lines = [
             "CoBas inference matches",
             f"Session: {self.session_name}",
@@ -307,16 +364,33 @@ class MatchLog:
             f"Chirps requested: {self.requested_chirps}",
             f"Chirps estimated: {estimated}",
             f"Chirps matching ground truth: {self.matched} of {total}{share}",
-            f"Final estimate (all chirps combined): {final}",
-            "",
-            f"{'Chirp':<7}{'Estimate':<10}{'Confidence':<12}Match",
         ]
+        if regression:
+            lines += [
+                f"Mean absolute error: {self.mean_error:.1f} percentage points",
+                f"Final estimate (mean of all chirps): {final}",
+                "A chirp matches when the battery level nearest to its estimate is the ground truth.",
+                "",
+                f"{'Chirp':<7}{'Estimate':<10}{'Nearest':<9}{'Error':<7}Match",
+            ]
+        else:
+            lines += [
+                f"Final estimate (all chirps combined): {final}",
+                "",
+                f"{'Chirp':<7}{'Estimate':<10}{'Confidence':<12}Match",
+            ]
         for outcome in sorted(self.outcomes, key=lambda outcome: outcome.chirp):
+            match = "yes" if self.is_match(outcome.label) else "no"
             if outcome.label is None:
-                lines.append(f"{outcome.chirp:<7}{'-':<10}{'-':<12}no     no estimate: {outcome.problem}")
+                blank = f"{'-':<10}{'-':<9}{'-':<7}" if regression else f"{'-':<10}{'-':<12}"
+                lines.append(f"{outcome.chirp:<7}{blank}no     no estimate: {outcome.problem}")
+            elif outcome.percent is not None:
+                estimate = f"{outcome.percent:.1f}%"
+                error = abs(outcome.percent - self.ground_truth)
+                lines.append(f"{outcome.chirp:<7}{estimate:<10}{outcome.label:<9}{error:<7.1f}{match}")
             else:
-                match = "yes" if self.is_match(outcome.label) else "no"
-                lines.append(f"{outcome.chirp:<7}{outcome.label:<10}{outcome.confidence:<12.0%}{match}")
+                confidence = "-" if outcome.confidence is None else f"{outcome.confidence:.0%}"
+                lines.append(f"{outcome.chirp:<7}{outcome.label:<10}{confidence:<12}{match}")
         return "\n".join(lines) + "\n"
 
     def write(self, directory):
@@ -385,16 +459,26 @@ class ChirpJob:
 
 @dataclass
 class ChirpResult:
+    """One chirp's estimate and the running combination of the session's chirps so far.
+
+    ``label`` and ``vote_label`` are levels ('50%'); ``text`` and ``vote_text``
+    are what to show, which for a regression model is the number ('47.3%').
+    ``percent`` is set for a regression model only; ``confidence``, ``top3``
+    and ``vote_confidence`` for a classifier only.
+    """
     token: int
     job: ChirpJob
     label: str
-    confidence: float
+    confidence: float | None
     top3: list
     vote_label: str
-    vote_confidence: float
+    vote_confidence: float | None
     consistency: float
     count: int
     elapsed_ms: float
+    text: str = ""
+    vote_text: str = ""
+    percent: float | None = None
 
 
 class InferenceEngine:
@@ -461,27 +545,27 @@ class InferenceEngine:
     # -- sessions and jobs ---------------------------------------------------
 
     def start_session(self, session_directory):
-        """Reset the running vote for a new estimate; the engine writes nothing to disk."""
-        from cobas_inference import VoteAggregator
-
+        """Reset the running combination for a new estimate; the engine writes nothing to disk."""
         with self._lock:
             predictor = self.predictor
         if predictor is None:
             raise RuntimeError("No model is loaded")
         self.session_directory = Path(session_directory)
         with self._lock:
-            self.aggregator = VoteAggregator(predictor.class_names)
+            # A classifier's chirps are combined by vote, a regression model's by their mean.
+            self.aggregator = predictor.new_aggregator()
             self.outcomes = []
 
     def session_outcomes(self):
         """Every chirp of the session so far and the combined estimate (None before the first one).
 
+        The estimate has ``label`` (its level) and ``text`` (what to show).
         Complete once wait_until_idle() has returned True.
         """
         with self._lock:
             outcomes = list(self.outcomes)
-            vote = self.aggregator.result() if self.aggregator is not None else None
-        return outcomes, vote.label if vote is not None else None
+            combined = self.aggregator.result() if self.aggregator is not None else None
+        return outcomes, combined
 
     def enqueue(self, job):
         with self._idle:
@@ -515,7 +599,7 @@ class InferenceEngine:
                 outcomes = self.outcomes
             try:
                 result = self._process(job)
-                outcomes.append(ChirpOutcome(job.global_index, result.label, result.confidence))
+                outcomes.append(ChirpOutcome(job.global_index, result.label, result.confidence, percent=result.percent))
             except Exception as error:  # Worker boundary.
                 outcomes.append(ChirpOutcome(job.global_index, problem=str(error)))
                 self.post_ui(self.on_error, f"Chirp {job.global_index}: {error}")
@@ -558,11 +642,15 @@ class InferenceEngine:
         aggregator.add(prediction)
         vote = aggregator.result()
         consistency = aggregator.consistency()
+        regression = predictor.is_regression
         return ChirpResult(
             token=job.token, job=job,
-            label=prediction.label, confidence=prediction.confidence, top3=prediction.top(3),
+            label=prediction.label, confidence=prediction.confidence,
+            top3=[] if regression else prediction.top(3),
             vote_label=vote.label, vote_confidence=vote.confidence,
             consistency=consistency, count=aggregator.count, elapsed_ms=elapsed_ms,
+            text=prediction.text, vote_text=vote.text,
+            percent=prediction.percent if regression else None,
         )
 
 def format_battery_level(label):
@@ -571,14 +659,22 @@ def format_battery_level(label):
 
 
 def format_estimate(result):
-    """Footer text: the running vote in the Battery Level form."""
-    return format_battery_level(result.vote_label)
+    """Footer text: the session's combined estimate in the Battery Level form.
+
+    A classifier's vote reads 'Battery Level: 60%'; a regression model's mean
+    reads 'Battery Level: 57.3%'.
+    """
+    return format_battery_level(result.vote_text or result.vote_label)
 
 
 def format_detail(result):
-    """Two short lines under the read-out: confidence and top-3, then chirp agreement."""
-    top = ", ".join(f"{label} {p:.0%}" for label, p in result.top3)
+    """Two short lines under the read-out: confidence and top-3 (or the nearest level), then chirp agreement."""
+    if result.percent is not None:
+        first = f"Nearest level {result.vote_label}"
+    else:
+        top = ", ".join(f"{label} {p:.0%}" for label, p in result.top3)
+        first = f"Confidence {result.vote_confidence:.0%} · top-3: {top}"
     return (
-        f"Confidence {result.vote_confidence:.0%} · top-3: {top}\n"
-        f"Chirps: {result.count} · agreement {result.consistency:.0%} · last chirp {result.label}"
+        f"{first}\n"
+        f"Chirps: {result.count} · agreement {result.consistency:.0%} · last chirp {result.text or result.label}"
     )

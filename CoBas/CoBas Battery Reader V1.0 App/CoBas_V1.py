@@ -701,9 +701,11 @@ class CoBasV1App:
         log = self.match_log
         if log is None:
             return None
-        log.outcomes, log.final_label = self.inference.session_outcomes()
+        log.outcomes, combined = self.inference.session_outcomes()
         if not log.outcomes:
             return None  # no chirp ran, so there is nothing to compare
+        if combined is not None:
+            log.final_label, log.final_text = combined.label, combined.text
         try:
             log.write(os.path.join(self.base_dir, MATCH_LOGS_FOLDER))
         except OSError as error:

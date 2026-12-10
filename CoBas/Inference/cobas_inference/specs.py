@@ -5,6 +5,12 @@ Every number here was read from the Colab training notebooks in the Drive
 each modality image is resized, how the images are combined, and how the fused
 image is normalized before ResNet-18. A wrong spec silently degrades accuracy,
 so the registry is explicit and checkpoint metadata is used to cross-check it.
+
+The regression notebooks ("Regression-Based Learning", December 2026) train the
+same seven families on the same inputs: every recipe below was compared with
+them on 2026-12-09 and none differs. Only the network's output changes (one
+number instead of eleven classes, see ``model.OutputHead``) and the name of the
+saved file (see ``REGRESSION_RUN_NAMES``).
 """
 
 from __future__ import annotations
@@ -21,6 +27,11 @@ VOICE = "voice"
 MODALITIES = (MMWAVE, THERMAL, VOICE)
 
 CLASS_NAMES: tuple[str, ...] = tuple(f"{value}%" for value in range(0, 101, 10))
+
+# What a checkpoint's output means. The checkpoint decides ("task" in its
+# metadata, one output neuron); a file name only hints at it.
+CLASSIFICATION = "classification"
+REGRESSION = "regression"
 
 # Models are PyTorch checkpoints; either extension is accepted.
 MODEL_SUFFIXES = (".pth", ".pt")
@@ -220,6 +231,21 @@ REGISTRY: dict[str, FusionSpec] = {
 
 FAMILIES: dict[str, FusionSpec] = {spec.family: spec for spec in REGISTRY.values()}
 
+# A regression notebook saves its best model as
+# "<notebook name, spaces as underscores>_Run_<UTC time>.pth", for example
+# "Thermal_Image_Regression_Model_Training_Run_20261210T015012_123456Z.pth".
+# Keys are those notebook names in lower case; values are the families above.
+REGRESSION_RUN_NAMES: dict[str, str] = {
+    "three-modal_fusion_regression_model_training": "mmwave_thermal_voice",
+    "mmwave_-_thermal_fusion_regression_model_training": "mmwave_thermal",
+    "mmwave_-_voice_reflection_fusion_regression_model_training": "mmwave_voice",
+    "thermal_-_voice_reflection_fusion_regression_model_training": "thermal_voice",
+    "thermal_image_regression_model_training": "thermal",
+    "mmwave_recognition_regression_model_training": "mmwave",
+    "voice_reflection_recognition_regression_model_training": "voice",
+}
+_RUN_SUFFIX = re.compile(r"_run_(.+)$", re.IGNORECASE)  # lenient: a download may add " (1)"
+
 _RATIO_PATTERN = re.compile(r"^\s*(\d+)(?:\s*-\s*(\d+))+")
 _META_KEY_TO_MODALITY = {"mmwave": MMWAVE, "thermal": THERMAL, "voice": VOICE}
 
@@ -229,16 +255,41 @@ def is_model_file(path: str | Path) -> bool:
     return Path(path).suffix.lower() in MODEL_SUFFIXES
 
 
+def regression_run(path: str | Path) -> tuple[str, str] | None:
+    """(family, run id) when the file name is a regression notebook's, else None.
+
+    The run id is the UTC time in the name ('20261210T015012_123456Z'), or ''
+    when the file was renamed to the notebook name alone.
+    """
+    stem = Path(path).stem.replace(" ", "_")
+    match = _RUN_SUFFIX.search(stem)
+    name = stem[: match.start()] if match else stem
+    family = REGRESSION_RUN_NAMES.get(name.lower())
+    if family is None:
+        return None
+    return family, (match.group(1) if match else "")
+
+
+def task_for_model_file(path: str | Path) -> str:
+    """REGRESSION or CLASSIFICATION, judged from the file name alone (for listing models unopened)."""
+    return REGRESSION if regression_run(path) is not None else CLASSIFICATION
+
+
 def spec_for_model_file(path: str | Path) -> FusionSpec:
     """Return the registry spec for a checkpoint filename (.pth or .pt)."""
     name = Path(path).name.lower()
     if name.endswith(".pt"):
         name = name[: -len(".pt")] + ".pth"  # the registry is keyed by the .pth names
-    try:
+    if name in REGISTRY:
         return REGISTRY[name]
-    except KeyError:
-        known = ", ".join(sorted(REGISTRY))
-        raise KeyError(f"No preprocessing spec for {Path(path).name!r}. Known: {known}") from None
+    run = regression_run(path)
+    if run is not None:
+        return FAMILIES[run[0]]
+    known = ", ".join(sorted(REGISTRY))
+    raise KeyError(
+        f"No preprocessing spec for {Path(path).name!r}. Known: {known}, and the regression "
+        "notebooks' '<notebook name>_Run_<time>.pth' files"
+    )
 
 
 def weights_from_folder_name(name: str) -> tuple[int, ...] | None:

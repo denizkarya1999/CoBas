@@ -277,7 +277,8 @@ class LocalFileRunner:
             except Exception as error:  # Worker boundary: report, never crash the UI.
                 self.post_ui(self.on_error, request, str(error))
                 return
-        self.post_ui(self.on_result, request, prediction.label, picture)
+        # A classifier names a level ('60%'); a regression model gives the number ('57.3%').
+        self.post_ui(self.on_result, request, prediction.text, picture)
 
 
 # --------------------------------------------------------------------------- #

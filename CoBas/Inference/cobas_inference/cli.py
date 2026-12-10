@@ -23,8 +23,8 @@ import numpy as np
 from PIL import Image
 
 from . import preprocess
-from .model import checkpoint_metadata, load_checkpoint, load_model, parameter_count
-from .predictor import Predictor, VoteAggregator
+from .model import checkpoint_metadata, head_from_checkpoint, load_checkpoint, load_model, parameter_count
+from .predictor import Predictor, level_number
 from .session import discover_session, find_sessions, label_from_path
 from .specs import MMWAVE, THERMAL, VOICE, resolve_spec
 
@@ -45,6 +45,10 @@ def cmd_inspect(args: argparse.Namespace) -> int:
     state = checkpoint["model_state_dict"]
     print(f"checkpoint: {path}")
     print(f"tensors: {len(state)}; fc.weight: {tuple(state['fc.weight'].shape)}")
+    head = head_from_checkpoint(checkpoint)
+    print(f"task: {head.task}; levels: {', '.join(head.level_names)}")
+    if head.is_regression:
+        print(f"output x {head.percent_scale:g} = percent, clipped to {head.clip_range[0]:g}-{head.clip_range[1]:g}")
     print("metadata:")
     print(json.dumps(_json_safe(metadata), indent=2))
     print("resolved spec:")
@@ -72,9 +76,12 @@ def cmd_predict(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(prediction.as_dict(), indent=2))
     else:
-        print(f"model:      {predictor.spec.family} ({predictor.runner.name})")
-        print(f"estimate:   {prediction.label}  (confidence {prediction.confidence:.3f}, {prediction.elapsed_ms:.0f} ms)")
-        print("top-3:      " + ", ".join(f"{name} {p:.3f}" for name, p in prediction.top(3)))
+        print(f"model:      {predictor.spec.family}, {predictor.task} ({predictor.runner.name})")
+        if predictor.is_regression:
+            print(f"estimate:   {prediction.text}  (nearest level {prediction.label}, {prediction.elapsed_ms:.0f} ms)")
+        else:
+            print(f"estimate:   {prediction.label}  (confidence {prediction.confidence:.3f}, {prediction.elapsed_ms:.0f} ms)")
+            print("top-3:      " + ", ".join(f"{name} {p:.3f}" for name, p in prediction.top(3)))
     return 0
 
 
@@ -84,7 +91,7 @@ def cmd_replay(args: argparse.Namespace) -> int:
     if not sessions:
         print(f"error: no capture sessions found under {args.path}", file=sys.stderr)
         return 2
-    print(f"model: {predictor.spec.family} ({predictor.runner.name}); weights {predictor.spec.weights_source}")
+    print(f"model: {predictor.spec.family}, {predictor.task} ({predictor.runner.name}); weights {predictor.spec.weights_source}")
     print(f"sessions: {len(sessions)}")
     scratch = tempfile.TemporaryDirectory(prefix="cobas-replay-") if args.as_files else None
     if scratch:
@@ -98,13 +105,17 @@ def cmd_replay(args: argparse.Namespace) -> int:
     if args.csv:
         csv_file = open(args.csv, "w", newline="", encoding="utf-8")
         writer = csv.writer(csv_file)
-        writer.writerow(
-            ["session", "true_label", "position", "index", "global_index", "predicted", "confidence", "elapsed_ms"]
-            + [f"p_{name}" for name in predictor.class_names]
-        )
+        # "predicted" is a level for both kinds of model; a regression model adds its number.
+        columns = ["session", "true_label", "position", "index", "global_index", "predicted"]
+        if predictor.is_regression:
+            columns += ["estimate_percent", "elapsed_ms"]
+        else:
+            columns += ["confidence", "elapsed_ms"] + [f"p_{name}" for name in predictor.class_names]
+        writer.writerow(columns)
 
     overall_total = 0
     overall_correct = 0
+    overall_errors: list[float] = []  # regression: |estimate - true level| in percentage points
     confusion: dict[str, Counter] = defaultdict(Counter)
     for session in sessions:
         true_label = label_from_path(session)
@@ -119,8 +130,10 @@ def cmd_replay(args: argparse.Namespace) -> int:
             stride=args.stride,
             limit=args.limit,
         )
-        aggregator = VoteAggregator(predictor.class_names)
+        aggregator = predictor.new_aggregator()
+        true_level = level_number(true_label) if true_label is not None else None
         correct = 0
+        errors = []
         elapsed = []
         for triplet in usable:
             prediction = classify(triplet)
@@ -130,18 +143,28 @@ def cmd_replay(args: argparse.Namespace) -> int:
                 correct += 1
             if true_label is not None:
                 confusion[true_label][prediction.label] += 1
+            if predictor.is_regression and true_level is not None:
+                errors.append(abs(prediction.percent - true_level))
             if writer:
-                writer.writerow(
-                    [session.name, true_label or "", triplet.position, triplet.index, triplet.global_index,
-                     prediction.label, f"{prediction.confidence:.6f}", f"{prediction.elapsed_ms:.1f}"]
-                    + [f"{p:.6f}" for p in prediction.probabilities]
-                )
+                row = [session.name, true_label or "", triplet.position, triplet.index, triplet.global_index,
+                       prediction.label]
+                if predictor.is_regression:
+                    row += [f"{prediction.percent:.4f}", f"{prediction.elapsed_ms:.1f}"]
+                else:
+                    row += [f"{prediction.confidence:.6f}", f"{prediction.elapsed_ms:.1f}"]
+                    row += [f"{p:.6f}" for p in prediction.probabilities]
+                writer.writerow(row)
         vote = aggregator.result()
         summary = f"{session.parent.name}/{session.name}: chirps={len(usable)}/{len(triplets)}"
-        if vote is not None:
+        if vote is not None and predictor.is_regression:
+            summary += f" mean={vote.text} (nearest {vote.label}, consistency {aggregator.consistency():.2f})"
+        elif vote is not None:
             summary += f" vote={vote.label} ({vote.confidence:.3f}, consistency {aggregator.consistency():.2f})"
         if true_label is not None and usable:
             summary += f" true={true_label} acc={correct / len(usable):.3f}"
+            if errors:
+                summary += f" mae={np.mean(errors):.2f}"
+                overall_errors += errors
             overall_total += len(usable)
             overall_correct += correct
         if elapsed:
@@ -155,6 +178,9 @@ def cmd_replay(args: argparse.Namespace) -> int:
         print(f"per-chirp predictions written to {args.csv}")
     if overall_total:
         print(f"overall per-chirp accuracy: {overall_correct}/{overall_total} = {overall_correct / overall_total:.3f}")
+        if overall_errors:
+            print("accuracy counts a chirp whose nearest battery level is the true one, as the notebooks do")
+            print(f"overall mean absolute error: {np.mean(overall_errors):.2f} percentage points")
         print("confusion (true -> predicted counts):")
         for true_label in sorted(confusion, key=_label_key):
             row = ", ".join(f"{p}:{n}" for p, n in sorted(confusion[true_label].items(), key=lambda kv: _label_key(kv[0])))

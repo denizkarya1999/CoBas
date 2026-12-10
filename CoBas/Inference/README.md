@@ -4,7 +4,9 @@ On-device inference for the CoBas battery-level fusion models (ResNet-18 on a
 fused mmWave + thermal + voice-reflection image). This package turns the files
 the Battery Reader app writes for one chirp into the exact tensor each
 checkpoint was trained on, runs the network, and reports the estimated battery
-level (0 %–100 % in 10 % steps).
+level. A classifier names one of eleven levels (0 %–100 % in 10 % steps); a
+regression model gives the level as a number such as 57.3 % (see
+[Regression models](#regression-models-2026-12-09)).
 
 ## Install (Raspberry Pi 5, app virtual environment)
 
@@ -19,7 +21,8 @@ mirroring the Drive layout (for example
 ratio folder is what tells the Thermal-Voice family its fusion weights; the
 other families carry their weights inside the checkpoint. Every model is a
 PyTorch checkpoint: `.pth`, or `.pt` under the same name. No other format is
-loaded.
+loaded. Regression checkpoints go in the same ratio folders under the names
+the notebooks give them (`<notebook name>_Run_<time>.pth`).
 
 ## Command line
 
@@ -75,16 +78,19 @@ classifies every file with its own model and reports the misses.
 ## Python API
 
 ```python
-from cobas_inference import Predictor, VoteAggregator
+from cobas_inference import Predictor
 from cobas_inference.session import discover_session
 
 predictor = Predictor.from_model("models/1 - 1 - 1 Fusions/CoBas_mmwave_thermal_voice_fusion_model.pth")
-votes = VoteAggregator(predictor.class_names)
+combined = predictor.new_aggregator()   # a vote for a classifier, the mean for a regression model
 for chirp in discover_session("Captures/100_Percent_Battery/Session_..."):
     prediction = predictor.predict_triplet(chirp)   # needs the modalities the model uses
-    votes.add(prediction)
-print(votes.result().label, votes.consistency())
+    combined.add(prediction)
+print(combined.result().text, combined.consistency())
 ```
+
+Every answer has `label` (the level, such as `50%`), `text` (what to show:
+`50%` from a classifier, `47.3%` from a regression model) and `percent`.
 
 ## Inference Mode in the Battery Reader app
 
@@ -101,10 +107,12 @@ for example on a kiosk. In Inference Mode:
   (default 1). The equal-weight three-modal model is pre-selected and loads in
   the background;
 - "Start Estimate" runs the normal chirp capture; as each chirp's thermal,
-  mmWave and voice files land they are classified and the footer shows only
-  "Battery Level: N%" (no confidence or breakdown on screen). The setup tab
-  holds the model, the chirps per estimate and the thermal display controls.
-  Several chirps are combined by averaging log-probabilities;
+  mmWave and voice files land they are run through the model and the footer
+  shows only "Battery Level: N%" (no confidence or breakdown on screen); a
+  regression model shows the number to one decimal, "Battery Level: 57.3%".
+  The setup tab holds the model, the chirps per estimate and the thermal
+  display controls. Several chirps are combined by averaging log-probabilities
+  for a classifier and by their mean for a regression model;
 - results are shown on screen only; no prediction file is written unless a
   ground truth is set (below).
 
@@ -138,6 +146,23 @@ Chirp  Estimate  Confidence  Match
 1      10%       82%         yes
 2      20%       51%         no
 3      10%       77%         yes
+```
+
+With a regression model a chirp matches when the battery level nearest to its
+estimate is the ground truth, which is how the training notebooks count
+accuracy. The file then also gives the mean absolute error, and each chirp's
+line shows the estimate, its nearest level and its error in percentage points:
+
+```
+Chirps matching ground truth: 3 of 3 (100%)
+Mean absolute error: 2.2 percentage points
+Final estimate (mean of all chirps): 47.8%, nearest level 50% (match)
+A chirp matches when the battery level nearest to its estimate is the ground truth.
+
+Chirp  Estimate  Nearest  Error  Match
+1      47.8%     50%      2.2    yes
+2      47.7%     50%      2.3    yes
+3      47.8%     50%      2.2    yes
 ```
 
 A chirp that could not be estimated (a missing radar frame, for example) is
@@ -345,6 +370,78 @@ The automated tests and their sample chirp were removed from the repository on
 2026-11-09 (they last passed, 53 of 53 for the recipes and the engine, against
 this code that day). They remain in the git history up to commit `eafcb25`
 under `CoBas/Inference/tests`.
+
+## Regression models (2026-12-09)
+
+The notebooks in the Drive folder "Regression-Based Learning" train the same
+seven model families as a regression: ResNet-18 with ONE linear output neuron
+and no softmax, trained with a mean squared error loss on the battery level
+scaled from 0–100 % to 0–1. The app and this package load those checkpoints
+beside the classifiers. Nothing has to be set: the checkpoint says what it is.
+
+What was read from the notebooks on 2026-12-09 (all sixteen share this code;
+seven were read in full, one per family):
+
+- **Inputs.** Every family prepares its images exactly as its classifier does,
+  so the recipes in the table above apply unchanged.
+- **File name.** The best model is saved as
+  `<notebook name, spaces as underscores>_Run_<UTC time>.pth`. The name decides
+  the family; the folder decides the fusion ratio as before.
+
+| File name starts with | Family |
+|---|---|
+| `Three-Modal_Fusion_Regression_Model_Training` | mmWave + thermal + voice |
+| `mmWave_-_Thermal_Fusion_Regression_Model_Training` | mmWave + thermal |
+| `mmWave_-_Voice_Reflection_Fusion_Regression_Model_Training` | mmWave + voice |
+| `Thermal_-_Voice_Reflection_Fusion_Regression_Model_Training` | thermal + voice |
+| `Thermal_Image_Regression_Model_Training` | thermal |
+| `mmWave_Recognition_Regression_Model_Training` | mmWave |
+| `Voice_Reflection_Recognition_Regression_Model_Training` | voice |
+
+- **Checkpoint fields.** Besides `model_state_dict` the notebooks store
+  `"task": "regression"`, `output_neurons` (1), `percent_scale` (100.0),
+  `clip_range_percent` ((0.0, 100.0)), `level_values` and `level_names`.
+  `model.head_from_checkpoint` reads them. A checkpoint with one output neuron
+  and no `task` field is also taken as a regression model, with those values.
+- **Estimate.** Output × `percent_scale`, clipped to the clip range: the
+  notebooks' `to_percent`. It is shown to one decimal, as the notebooks print
+  it. Several chirps of one battery are combined by their mean.
+- **Accuracy.** The notebooks count a prediction as correct when the nearest
+  battery level is the true one. The match log, `replay` and
+  `LevelEstimate.label` use the same rule; `replay` also reports the mean
+  absolute error.
+
+To install a trained model, copy the `.pth` from Drive
+(`Models/<dataset> Model/Regressional Learning/<ratio folder>/`) into the
+folder of the same ratio under `CoBas/Inference/models`, for example
+`models/Standalone/` or `models/1 - 1 Fusions/`. Copying the whole
+"Regressional Learning" folder into `models` works too: models are found in
+subfolders, and the ratio is read from the folder that holds the file. Keep
+the file name.
+
+In the app a regression model is listed with "Regression" and the local time
+of its training run, and its button reads "· Regr.". When the
+"1 - 1 - 1 Fusions" folder holds a three-modal regression model, the newest
+one is pre-selected at start instead of the classifier.
+
+Checked on the Raspberry Pi on 2026-12-09 with seven stand-in checkpoints
+written in the notebooks' save format (an untrained ResNet-18, so this proves
+loading, input preparation, decoding and the screens, not accuracy):
+
+- every family loaded as a regression model, and its estimate for real files
+  of the December 9 dataset equalled the notebook's own arithmetic on the same
+  tensor to within 0.0001 percentage points;
+- one chirp took about 0.2 s on one core, and 0.6 s for the mmWave standalone,
+  which runs on the 724×256 frame;
+- live sessions on the touch panel with a three-modal and an mmWave regression
+  model showed "Battery Level: 47.8%" and wrote the match log above, and a
+  classifier session beside them behaved as before;
+- Local File Inference showed "Battery Level: 47.3%" for a thermal frame.
+
+The trained checkpoints were not run here: they are about 45 MB each, above
+the 10 MB the Drive connector downloads to the Pi. Three existed on Drive that
+evening (mmWave, thermal and voice standalone), under exactly the file names
+above.
 
 ## Inference report
 
