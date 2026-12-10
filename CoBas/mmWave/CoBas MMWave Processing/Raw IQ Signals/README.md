@@ -37,6 +37,16 @@ although the sensor itself counts from 1 again. After six resets within a
 minute the recording stops: that is a power problem, see the
 [main README](../../../../README.md#power).
 
+The radar firmware computes a new antenna matrix only in frames where its own
+CFAR detector reports an object, and otherwise sends the previous matrix again
+under a new frame number. The embedded profile therefore sets that detector to
+2 dB over the whole range, so receiver noise alone triggers it in every frame;
+the detections themselves are never transmitted. A matrix that still arrives
+byte-for-byte unchanged is dropped, and a stream that only repeats stops with
+an error after 8 s. Recordings up to and including the December 9, 2026
+dataset used a 15 dB detector limited to 0.30-0.60 m and contain such
+repeated frames.
+
 ## Run
 
 ```bash

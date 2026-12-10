@@ -97,9 +97,18 @@ RADAR_CONFIGURATION = (
     # Enable only the complex zero-Doppler antenna matrix on the data UART.
     "guiMonitor -1 0 0 0 1 0 0",
 
+    # The firmware computes a new antenna matrix only in frames where its CFAR
+    # detector reports at least one object; in any other frame it sends the
+    # previous matrix again under a new frame number. A battery lying still
+    # seldom trips a 15 dB detector, so these thresholds are 2 dB with peak
+    # grouping off, over every range and speed (cfarFovCfg below): receiver
+    # noise alone then gives hundreds of detections in every frame. They are
+    # not transmitted (guiMonitor above) and the matrix does not depend on
+    # them. Raising the thresholds or narrowing the view freezes the stream.
+    "cfarCfg -1 0 2 8 4 3 0 2 0",
+    "cfarCfg -1 1 0 4 2 3 1 2 0",
+
     # Required processing-chain settings for the SDK 3.x out-of-box firmware.
-    "cfarCfg -1 0 2 8 4 3 0 15 1",
-    "cfarCfg -1 1 0 4 2 3 1 15 1",
     "multiObjBeamForming -1 1 0.5",
     "clutterRemoval -1 0",
     "calibDcRangeSig -1 0 -5 8 256",
@@ -116,7 +125,7 @@ RADAR_CONFIGURATION = (
     "analogMonitor 0 0",
     "bpmCfg -1 0 0 1",
     "aoaFovCfg -1 -90 90 -90 90",
-    "cfarFovCfg -1 0 0.30 0.60",
+    "cfarFovCfg -1 0 0 4.2",
     "cfarFovCfg -1 1 -10 10",
     "calibData 0 0 0",
 
@@ -195,6 +204,10 @@ class MMWavePacketParser:
         self.decoded_frames = 0
         self.malformed_packets = 0
         self.discarded_bytes = 0
+        # Packets whose antenna matrix was byte-for-byte the one before it.
+        self.repeated_packets = 0
+        self.repeats_in_a_row = 0
+        self._last_iq_payload = b""
         # Added to the sensor's frame number. The sensor counts from 1 again
         # after every sensorStart; the owner raises this after a restart so one
         # session never contains the same frame number twice.
@@ -286,9 +299,19 @@ class MMWavePacketParser:
                 return None
 
             if tlv_type in COMPLEX_IQ_TLV_TYPES:
-                return self._decode_complex_iq(
-                    packet[payload_start:payload_end], frame_number
-                )
+                payload = packet[payload_start:payload_end]
+                if payload == self._last_iq_payload:
+                    # Not a measurement: the firmware sent its previous matrix
+                    # again (see RADAR_CONFIGURATION). Receiver noise changes
+                    # hundreds of values between any two real frames.
+                    self.repeated_packets += 1
+                    self.repeats_in_a_row += 1
+                    return None
+                frame = self._decode_complex_iq(payload, frame_number)
+                if frame is not None:
+                    self._last_iq_payload = payload
+                    self.repeats_in_a_row = 0
+                return frame
             offset = payload_end
         return None
 
@@ -618,6 +641,11 @@ class RadarFrameStream:
         return self._parser.total_packets
 
     @property
+    def repeated_packets(self) -> int:
+        """Packets dropped because the radar re-sent its previous matrix."""
+        return self._parser.repeated_packets
+
+    @property
     def overflow_bytes(self) -> int:
         return self._uart.overflow_bytes
 
@@ -680,6 +708,14 @@ class RadarFrameStream:
                 f"USB1 delivered {self._parser.total_packets} packet(s), but none "
                 "contained a complex range-I/Q TLV. Confirm the IWR6843AOP is "
                 "running the SDK 3.x out-of-box firmware."
+            )
+        if self._parser.repeats_in_a_row:
+            return (
+                "The radar sent the same antenna matrix "
+                f"{self._parser.repeats_in_a_row} times in a row instead of new "
+                "measurements. Its firmware refreshes the matrix only in frames "
+                "where its CFAR detector finds an object; check the cfarCfg and "
+                "cfarFovCfg lines of RADAR_CONFIGURATION."
             )
         if not self._ever_streamed:
             return (
