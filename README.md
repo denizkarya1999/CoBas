@@ -234,8 +234,10 @@ How it works, for whoever maintains the Pi:
 
 ## Models
 
-There are 16 ResNet-18 checkpoints. Each reads the battery level as one of 11
-classes, 0 % to 100 % in steps of 10 %.
+The app runs 16 ResNet-18 regression checkpoints, trained on 2026-12-10 on the
+recordings of 2026-12-09. Each gives the battery level as a number such as
+57.3 %. There is one for each model and ratio below, and the app starts on the
+three-modal 1 - 1 - 1 model.
 
 | Model | What it reads | Ratios |
 |---|---|---|
@@ -247,13 +249,14 @@ classes, 0 % to 100 % in steps of 10 %.
 | CoBas Thermal and Voice Model | thermal and voice, fused | 1 - 1, 1 - 2, 2 - 1 |
 | CoBas mmWave Thermal Voice Fusion Model | all three, fused | 1 - 1 - 1, 1 - 1 - 2, 1 - 2 - 1, 2 - 1 - 1 |
 
-Since 2026-12-10 there are also 16 regression checkpoints, one for each model
-and ratio above, trained on the recordings of 2026-12-09. A regression model
-gives the level as a number such as 57.3 % instead of one of 11 classes. They
-sit in the same folders, and the app starts on the three-modal 1 - 1 - 1
-regression model.
+Until 2026-12-10 the device held 16 older checkpoints as well, one for each
+model and ratio above: classifiers trained on the recordings of 2026-10-21,
+which read the level as one of 11 classes (0 % to 100 % in steps of 10 %).
+They were removed from the device that day, so the model lists show the 16
+regression models only. The app and the inference package still load a
+classifier if its file is put back.
 
-On 2026-12-10 all 16 read the test split their training notebooks held out,
+On 2026-12-10 all 16 regression models read the test split their training notebooks held out,
 10 % of the dataset (110 or 118 chirps per model). For 1,362 of the 1,848
 estimates the nearest battery level was the true one (73.7 %); that is what
 "right" means here. The eleven models that use mmWave got
@@ -267,13 +270,15 @@ not a test on a new day. The tables are in the
 checks on the touch panel
 [above them](CoBas/Inference/README.md#trained-checkpoints-2026-12-10).
 
-**What the accuracy figures mean.** The models were trained on recordings made
-on one day (2026-10-21), and the report below tests them on files from those
-same recordings. On recordings from a different day, tested on 2026-11-07, the
-models were at chance (about 9 %). The app and its pipeline work; the models
-need more recording sessions before their readings can be trusted on a new
-day. The figures are in the
+**What the accuracy figures mean.** The inference report below is the test of
+the 16 older classifiers and is kept as a record of them. They were trained on
+recordings made on one day (2026-10-21), and the report tests them on files
+from those same recordings. On recordings from a different day, tested on
+2026-11-07, they were at chance (about 9 %); the figures are in the
 [inference README](CoBas/Inference/README.md#phase-1-results-2026-11-07-raspberry-pi-5).
+The regression models have likewise been tested only on chirps from their own
+recording day. The app and its pipeline work; the models need more recording
+sessions before their readings can be trusted on a new day.
 
 ## Inference report
 

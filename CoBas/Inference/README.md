@@ -17,19 +17,24 @@ regression model gives the level as a number such as 57.3 % (see
 
 Place checkpoints under `CoBas/Inference/models/<ratio folder>/<name>.pth`,
 mirroring the Drive layout (for example
-`models/1 - 1 - 1 Fusions/CoBas_mmwave_thermal_voice_fusion_model.pth`). The
-ratio folder is what tells the Thermal-Voice family its fusion weights; the
+`models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_Run_20261210T053056_256531Z.pth`).
+The ratio folder is what tells the Thermal-Voice family its fusion weights; the
 other families carry their weights inside the checkpoint. Every model is a
 PyTorch checkpoint: `.pth`, or `.pt` under the same name. No other format is
-loaded. Regression checkpoints go in the same ratio folders under the names
-the notebooks give them (`<notebook name>_Run_<time>.pth`).
+loaded.
+
+Since 2026-12-10 the installed models are the 16 regression checkpoints of that
+day, under the names the notebooks gave them (`<notebook name>_Run_<time>.pth`).
+The 16 classifier checkpoints of October (`CoBas_..._model.pth`, the ones the
+dated sections below were measured with) were removed from the device the same
+day. A classifier still loads if its file is put back in its ratio folder.
 
 ## Command line
 
 Run from `CoBas/Inference`:
 
 ```bash
-.venv/bin/python -m cobas_inference inspect --model "models/1 - 1 - 1 Fusions/CoBas_mmwave_thermal_voice_fusion_model.pth"
+.venv/bin/python -m cobas_inference inspect --model "models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_Run_20261210T053056_256531Z.pth"
 ```
 
 ```bash
@@ -81,7 +86,7 @@ classifies every file with its own model and reports the misses.
 from cobas_inference import Predictor
 from cobas_inference.session import discover_session
 
-predictor = Predictor.from_model("models/1 - 1 - 1 Fusions/CoBas_mmwave_thermal_voice_fusion_model.pth")
+predictor = Predictor.from_model("models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_Run_20261210T053056_256531Z.pth")
 combined = predictor.new_aggregator()   # a vote for a classifier, the mean for a regression model
 for chirp in discover_session("Captures/100_Percent_Battery/Session_..."):
     prediction = predictor.predict_triplet(chirp)   # needs the modalities the model uses
@@ -192,9 +197,9 @@ It takes one battery of known level through every model with no further taps:
    opens the dialog again; No turns the option off until it is tapped again.
 
 **Models.** One model runs for every model type and fusion ratio: its newest
-regression checkpoint, or its classifier where there is none. With the 16
-classifiers and the 16 regression models installed, that is the 16 regression
-models (`AutomatedInference.automated_models`).
+regression checkpoint, or its classifier where there is none
+(`AutomatedInference.automated_models`). The device holds the 16 regression
+models of 2026-12-10, so those are the 16 that run.
 
 **Inputs.** Every model reads its own inputs: one, two or all three of the
 mmWave frame, the thermal frame and the voice recording. Before a model reads a
@@ -536,7 +541,9 @@ one is pre-selected at start instead of the classifier. Local File Inference
 pre-selects the newest thermal regression model in the same way (since
 2026-12-10; before, it started on the thermal classifier). On a portrait panel
 the model picker shows five models per page instead of three, so the 32
-installed models take 7 pages instead of 11.
+models installed at the time took 7 pages instead of 11. The 16 classifiers
+were removed from the device later that day; the 16 regression models take 4
+pages.
 
 Checked on the Raspberry Pi on 2026-12-09 with seven stand-in checkpoints
 written in the notebooks' save format (an untrained ResNet-18, so this proves
