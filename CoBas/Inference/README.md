@@ -95,7 +95,7 @@ for example on a kiosk. In Inference Mode:
 
 - no battery percentage is asked; the chirp is captured into a temporary
   `Captures/Inference/` session that is deleted as soon as the estimate is done
-  (nothing from an inference run stays on disk);
+  (no sensor input from an inference run stays on disk);
 - the "Inference setup" tab has a model picker (checkpoints under
   `CoBas/Inference/models`, or `COBAS_MODELS_DIR`) and "Chirps per estimate"
   (default 1). The equal-weight three-modal model is pre-selected and loads in
@@ -105,7 +105,45 @@ for example on a kiosk. In Inference Mode:
   "Battery Level: N%" (no confidence or breakdown on screen). The setup tab
   holds the model, the chirps per estimate and the thermal display controls.
   Several chirps are combined by averaging log-probabilities;
-- results are shown on screen only; no prediction file is written.
+- results are shown on screen only; no prediction file is written unless a
+  ground truth is set (below).
+
+#### Ground truth and the match log
+
+To check a model against a battery whose level is known, tap "Ground truth" on
+the "Inference setup" tab (between the model and the chirps per estimate) and
+pick the real level: 0%, 10%, ... 100%, or None to turn it off. It stays set
+for the following estimates until it is changed.
+
+With a ground truth set, every session writes
+`Inference Logs/inference_matches_<session name>.txt` beside `Captures` in the
+app folder, where the session name is the capture folder's name
+(`Session_<date>_<time>_<id>`). A chirp matches when its own estimate equals
+the ground truth. The file gives the model, the ground truth, the chirps
+requested and estimated, how many matched, the combined estimate of all
+chirps, and one line per chirp:
+
+```
+CoBas inference matches
+Session: Session_20261209_191502_ab12cd34
+Date: 2026-12-09 19:15:02
+Model: 1 - 1 - 1 Fusions · mmWave + Thermal + Voice (pth)
+Ground truth: 10%
+Chirps requested: 3
+Chirps estimated: 3
+Chirps matching ground truth: 2 of 3 (67%)
+Final estimate (all chirps combined): 10% (match)
+
+Chirp  Estimate  Confidence  Match
+1      10%       82%         yes
+2      20%       51%         no
+3      10%       77%         yes
+```
+
+A chirp that could not be estimated (a missing radar frame, for example) is
+listed with the reason and counted as not matched. A stopped session logs the
+chirps that ran; a session in which no chirp ran writes no file. The status
+line shows the count after each session. `Inference Logs/` is ignored by git.
 
 The app side lives in `CoBas Battery Reader V1.0 App/InferenceMode.py`; the
 capture, pulse and sensor code is untouched.

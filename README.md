@@ -33,7 +33,10 @@ It asks how it will be used:
   `Captures/<N>_Percent_Battery/Session_…/`, optionally pausing between battery
   positions.
 - **Inference** plays a chirp, runs the selected model on what the sensors
-  captured, and shows "Battery Level: N%". Nothing is kept on disk.
+  captured, and shows "Battery Level: N%". The captures are not kept on disk.
+  A ground truth (the battery's real level) can be set on the Inference setup
+  tab; each session then writes how many chirps matched it to
+  `Inference Logs/inference_matches_<session name>.txt` in the app folder.
 - **Local File Inference**, a tab in Inference mode, estimates the battery
   level of one file already on disk: a thermal image, a mmWave frame, a fused
   image, or a voice recording, which is converted to its spectrogram first.

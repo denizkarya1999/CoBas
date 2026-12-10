@@ -13,12 +13,13 @@ import queue
 import sys
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from tkinter import ttk
 
 from CpuLimits import MAX_NUMERIC_THREADS
-from Style import COLORS
+from Style import COLORS, is_portrait, px
 from TouchUI import TouchDialog
 
 APP_DIRECTORY = Path(__file__).resolve().parent
@@ -214,6 +215,120 @@ class ModelPickerDialog(TouchDialog):
 
 
 # --------------------------------------------------------------------------- #
+# Ground truth and the match log
+# --------------------------------------------------------------------------- #
+
+GROUND_TRUTH_LEVELS = tuple(range(0, 101, 10))  # the levels the models tell apart
+NO_GROUND_TRUTH = "none"
+MATCH_LOGS_FOLDER = "Inference Logs"  # beside Captures, in the app folder
+
+
+def format_ground_truth(level):
+    return "Not set" if level is None else f"{level}%"
+
+
+def level_of(label):
+    """The percentage in a class label: '60%' gives 60; None when the label is not a level."""
+    text = str(label).strip().rstrip("%").strip()
+    return int(text) if text.isdigit() else None
+
+
+class GroundTruthDialog(TouchDialog):
+    """One tap picks the battery's real level. Finishes with the level, NO_GROUND_TRUTH, or None when cancelled."""
+
+    def __init__(self, parent, selected=None):
+        super().__init__(parent, "Ground truth", width=640, height=400)
+        ttk.Label(
+            self.body,
+            text=(
+                "The real level of the battery under test. Each chirp's estimate is compared "
+                f"with it and the count is saved in {MATCH_LOGS_FOLDER}. None saves nothing."
+            ),
+            style="PanelText.TLabel", wraplength=self.text_width,
+        ).pack(anchor="w", pady=(0, px(6)))
+        levels = ttk.Frame(self.body, style="Panel.TFrame")
+        levels.pack(fill="both", expand=True)
+        columns = 3 if is_portrait() else 4  # eleven levels and None fill the grid either way
+        for column in range(columns):
+            levels.columnconfigure(column, weight=1, uniform="level")
+        for index, level in enumerate((*GROUND_TRUTH_LEVELS, None)):
+            levels.rowconfigure(index // columns, weight=1)
+            ttk.Button(
+                levels, text="None" if level is None else f"{level}%",
+                style="Primary.TButton" if level == selected else "Tool.TButton",
+                command=lambda value=level: self.finish(NO_GROUND_TRUTH if value is None else value),
+            ).grid(row=index // columns, column=index % columns, sticky="nsew", padx=3, pady=3)
+        ttk.Button(self.body, text="Cancel", style="Tool.TButton", command=self.cancel).pack(fill="x", pady=(px(8), 0))
+
+
+@dataclass
+class ChirpOutcome:
+    """What one chirp of an estimate came to: a level, or the reason there is none."""
+    chirp: int
+    label: str | None = None
+    confidence: float = 0.0
+    problem: str | None = None
+
+
+@dataclass
+class MatchLog:
+    """One estimate session compared with the ground truth the operator entered."""
+    session_name: str
+    ground_truth: int
+    model: str
+    requested_chirps: int
+    started_at: datetime
+    outcomes: list = field(default_factory=list)
+    final_label: str | None = None
+
+    def is_match(self, label):
+        return label is not None and level_of(label) == self.ground_truth
+
+    @property
+    def matched(self):
+        return sum(1 for outcome in self.outcomes if self.is_match(outcome.label))
+
+    def summary(self):
+        return f"{self.matched} of {len(self.outcomes)} chirps matched {self.ground_truth}%"
+
+    def text(self):
+        total = len(self.outcomes)
+        estimated = sum(1 for outcome in self.outcomes if outcome.label is not None)
+        share = f" ({self.matched / total:.0%})" if total else ""
+        final = "none"
+        if self.final_label is not None:
+            final = f"{self.final_label} ({'match' if self.is_match(self.final_label) else 'no match'})"
+        lines = [
+            "CoBas inference matches",
+            f"Session: {self.session_name}",
+            f"Date: {self.started_at:%Y-%m-%d %H:%M:%S}",
+            f"Model: {self.model}",
+            f"Ground truth: {self.ground_truth}%",
+            f"Chirps requested: {self.requested_chirps}",
+            f"Chirps estimated: {estimated}",
+            f"Chirps matching ground truth: {self.matched} of {total}{share}",
+            f"Final estimate (all chirps combined): {final}",
+            "",
+            f"{'Chirp':<7}{'Estimate':<10}{'Confidence':<12}Match",
+        ]
+        for outcome in sorted(self.outcomes, key=lambda outcome: outcome.chirp):
+            if outcome.label is None:
+                lines.append(f"{outcome.chirp:<7}{'-':<10}{'-':<12}no     no estimate: {outcome.problem}")
+            else:
+                match = "yes" if self.is_match(outcome.label) else "no"
+                lines.append(f"{outcome.chirp:<7}{outcome.label:<10}{outcome.confidence:<12.0%}{match}")
+        return "\n".join(lines) + "\n"
+
+    def write(self, directory):
+        """Save as inference_matches_<session name>.txt in ``directory`` and return the path."""
+        directory = Path(directory)
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"inference_matches_{self.session_name}.txt"
+        path.write_text(self.text(), encoding="utf-8")
+        return path
+
+
+# --------------------------------------------------------------------------- #
 # File readiness helpers
 # --------------------------------------------------------------------------- #
 
@@ -293,6 +408,7 @@ class InferenceEngine:
         self.choice = None
         self.predictor = None
         self.aggregator = None
+        self.outcomes = []  # one ChirpOutcome per chirp of the current session, for the match log
         self.session_directory = None
         self._jobs = queue.Queue()
         self._lock = threading.Lock()
@@ -345,7 +461,7 @@ class InferenceEngine:
     # -- sessions and jobs ---------------------------------------------------
 
     def start_session(self, session_directory):
-        """Reset the running vote for a new estimate; nothing is written to disk."""
+        """Reset the running vote for a new estimate; the engine writes nothing to disk."""
         from cobas_inference import VoteAggregator
 
         with self._lock:
@@ -353,7 +469,19 @@ class InferenceEngine:
         if predictor is None:
             raise RuntimeError("No model is loaded")
         self.session_directory = Path(session_directory)
-        self.aggregator = VoteAggregator(predictor.class_names)
+        with self._lock:
+            self.aggregator = VoteAggregator(predictor.class_names)
+            self.outcomes = []
+
+    def session_outcomes(self):
+        """Every chirp of the session so far and the combined estimate (None before the first one).
+
+        Complete once wait_until_idle() has returned True.
+        """
+        with self._lock:
+            outcomes = list(self.outcomes)
+            vote = self.aggregator.result() if self.aggregator is not None else None
+        return outcomes, vote.label if vote is not None else None
 
     def enqueue(self, job):
         with self._idle:
@@ -383,9 +511,13 @@ class InferenceEngine:
             job = self._jobs.get()
             if job is None:
                 break
+            with self._lock:
+                outcomes = self.outcomes
             try:
                 result = self._process(job)
+                outcomes.append(ChirpOutcome(job.global_index, result.label, result.confidence))
             except Exception as error:  # Worker boundary.
+                outcomes.append(ChirpOutcome(job.global_index, problem=str(error)))
                 self.post_ui(self.on_error, f"Chirp {job.global_index}: {error}")
                 result = None
             finally:

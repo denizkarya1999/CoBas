@@ -26,16 +26,22 @@ from About import show_about_window
 from Camera.thermal_camera import ThermalCamera
 from Display import can_rotate, find_touch_display, load_rotation, prepare_touch_display, rotate_touch_display, save_rotation
 from InferenceMode import (
+    GROUND_TRUTH_LEVELS,
+    MATCH_LOGS_FOLDER,
     MODE_COLLECT,
     MODE_INFER,
+    NO_GROUND_TRUTH,
     ChirpJob,
+    GroundTruthDialog,
     InferenceEngine,
+    MatchLog,
     ModelPickerDialog,
     choose_app_mode,
     default_model,
     discover_models,
     format_battery_level,
     format_estimate,
+    format_ground_truth,
 )
 from LocalFileInference import LocalFileInferencePanel
 from MMWave import MMWaveCaptureService
@@ -170,6 +176,10 @@ class CoBasV1App:
         self.inference = None
         self.selected_model = None
         self.model_choices = []
+        # Inference Mode: the battery's real level when the operator entered one, and
+        # the running session's record against it (None without a ground truth).
+        self.ground_truth = None
+        self.match_log = None
         if self.inference_mode:
             self.inference = InferenceEngine(
                 self.post_ui,
@@ -182,6 +192,9 @@ class CoBasV1App:
             saved_model = (self.restart_state or {}).get("model")  # the model in use before the panel was turned
             if saved_model:
                 self.selected_model = next((c for c in self.model_choices if str(c.path) == saved_model), self.selected_model)
+            saved_level = (self.restart_state or {}).get("ground_truth")  # same battery: the panel was only turned
+            if saved_level in GROUND_TRUTH_LEVELS:
+                self.ground_truth = saved_level
 
         self.is_closing = False
         self.is_preparing_tracking = False
@@ -628,6 +641,10 @@ class CoBasV1App:
         ttk.Label(parent, text="Model", style="PanelText.TLabel").pack(anchor="w")
         self.model_button = ttk.Button(parent, style="Tool.TButton", command=self.choose_model)
         self.model_button.pack(fill="x", pady=(0, px(6)))
+        ttk.Label(parent, text="Ground truth", style="PanelText.TLabel").pack(anchor="w")
+        self.ground_truth_button = ttk.Button(parent, text=format_ground_truth(self.ground_truth),
+                                              style="Tool.TButton", command=self.choose_ground_truth)
+        self.ground_truth_button.pack(fill="x", pady=(0, px(6)))
         self.pulse_count_spinbox = self.build_spinbox_row(parent, "Chirps per estimate", self.pulse_count_text, 50)
         ttk.Label(
             parent,
@@ -657,6 +674,42 @@ class CoBasV1App:
         self.refresh_model_button()
         self.inference.select_model(choice)
         self.refresh_info_panel()
+
+    def choose_ground_truth(self):
+        """Set or clear the battery's real level; estimates are compared with it from the next session on."""
+        choice = GroundTruthDialog(self.root, self.ground_truth).show()
+        if choice is None:
+            return
+        self.ground_truth = None if choice == NO_GROUND_TRUTH else choice
+        self.ground_truth_button.configure(text=format_ground_truth(self.ground_truth))
+        self.refresh_info_panel()
+
+    def new_match_log(self, chirp_count):
+        """The record of the session that is starting; None when no ground truth is set."""
+        if self.ground_truth is None:
+            return None
+        return MatchLog(
+            session_name=os.path.basename(self.captures_dir),
+            ground_truth=self.ground_truth,
+            model=self.selected_model.label,
+            requested_chirps=chirp_count,
+            started_at=datetime.now().astimezone(),
+        )
+
+    def save_match_log(self):
+        """Worker: write how many chirps matched the ground truth. Returns (status text, saved) or None."""
+        log = self.match_log
+        if log is None:
+            return None
+        log.outcomes, log.final_label = self.inference.session_outcomes()
+        if not log.outcomes:
+            return None  # no chirp ran, so there is nothing to compare
+        try:
+            log.write(os.path.join(self.base_dir, MATCH_LOGS_FOLDER))
+        except OSError as error:
+            print(f"[WARNING] Match log could not be saved: {error}")
+            return f"{log.summary()}, but the log could not be saved ({error})", False
+        return f"{log.summary()}. Log saved", True
 
     def handle_inference_status(self, message):
         self.update_status(f"Status: {message}", "● READY")
@@ -697,15 +750,17 @@ class CoBasV1App:
         return removed
 
     def discard_inference_capture(self):
-        """Worker: let the radar and the classifier finish, then delete the inputs."""
+        """Worker: let the radar and the classifier finish, save the match log, then delete the inputs."""
+        matches = None
         try:
             self.mmwave_capture.stop(wait=True, timeout=20.0)
             self.inference.wait_until_idle(20.0)
+            matches = self.save_match_log()
         finally:
             removed = self.remove_capture_directory()
-            self.post_ui(self.handle_inference_capture_discarded, removed)
+            self.post_ui(self.handle_inference_capture_discarded, removed, matches)
 
-    def handle_inference_capture_discarded(self, removed):
+    def handle_inference_capture_discarded(self, removed, matches=None):
         self.export_in_progress = False
         self.track_button.configure(text="Estimate Again", style="Start.TButton", state="normal")
         for label, sensor in ((self.mmwave_label, "Radar"), (self.thermal_video_label, "Thermal")):
@@ -719,7 +774,11 @@ class CoBasV1App:
             )
         elif self.inference_notice:
             # Say why there is no (or only a partial) estimate instead of a bare "Ready".
-            self.update_status(f"Status: {self.inference_notice}. Tap Estimate Again to retry.", "● WARNING")
+            counted = f" {matches[0]}." if matches else ""
+            self.update_status(f"Status: {self.inference_notice}.{counted} Tap Estimate Again to retry.", "● WARNING")
+        elif matches:
+            # Kept to one line of the portrait panel; the button already says Estimate Again.
+            self.update_status(f"Status: {matches[0]}.", "● IDLE" if matches[1] else "● WARNING")
         else:
             self.update_status("Status: Ready. Tap Estimate Again for another chirp.", "● IDLE")
 
@@ -756,6 +815,7 @@ class CoBasV1App:
             )
         if self.inference_mode:
             self.model_button.configure(state=state)
+            self.ground_truth_button.configure(state=state)
 
     def build_thermal_controls(self, parent):
         ttk.Label(parent, text="Thermal display (°C)", style="PanelTitle.TLabel").pack(anchor="w", pady=(0, px(5)))
@@ -850,10 +910,14 @@ class CoBasV1App:
             text=f"Mic: {self.audio.microphone_device_name}"
         )
         self.speaker_info_label.config(text=f"Speaker: {self.audio.speaker_device_name}")
-        self.output_info_label.config(
-            text="Output: none; inference inputs are deleted after each estimate"
-            if self.inference_mode else f"Output: {self.captures_dir}/"
-        )
+        if not self.inference_mode:
+            output = f"{self.captures_dir}/"
+        elif self.ground_truth is None:
+            output = "none; inference inputs are deleted after each estimate"
+        else:
+            output = (f"chirps matching {self.ground_truth}% are logged in {MATCH_LOGS_FOLDER}; "
+                      "inference inputs are deleted after each estimate")
+        self.output_info_label.config(text=f"Output: {output}")
         rate_text = (
             "Dataset export: 1 mmWave + 1 thermal frame/chirp\n"
             f"Thermal video: {self.thermal_camera.record_fps:g} FPS"
@@ -1112,6 +1176,7 @@ class CoBasV1App:
             except (OSError, RuntimeError) as error:
                 messagebox.showerror("Inference", f"Could not start the estimate: {error}", parent=self.root)
                 return
+            self.match_log = self.new_match_log(pulse_count)
             self.record_timer_label.configure(text=format_battery_level("…"))
         self.refresh_info_panel()
         self.tracking_start_token += 1
@@ -2051,7 +2116,8 @@ class CoBasV1App:
         ]
         state = self.capture_settings()
         if keep_mode:
-            state.update(app_mode=self.app_mode, battery_percentage=self.battery_percentage)
+            state.update(app_mode=self.app_mode, battery_percentage=self.battery_percentage,
+                         ground_truth=self.ground_truth)
             if self.selected_model is not None:
                 state["model"] = str(self.selected_model.path)
         os.environ[RESTART_SETTINGS_VARIABLE] = json.dumps(state)

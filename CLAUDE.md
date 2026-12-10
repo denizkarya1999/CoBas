@@ -63,8 +63,8 @@ The README's "What is in this repository" table lists every folder. The main one
   `CoBas/Inference/models/<ratio folder>/<name>.pth`; the folder name is the fusion ratio.
   The README says the models are not in the repository, but one training checkpoint is tracked:
   `CoBas/Machine Learning/Models/CoBas_Multimodal_Fusion_Model.pth` (46 MB). Do not add more.
-- **The root `.gitignore` ignores `*.png`, `*.jpg`, `*.wav`, `*.pth`, `*.MOV` and
-  `Captures/`.** Only `CoBas/Screenshots/` allows PNG files again. A new picture or recording
+- **The root `.gitignore` ignores `*.png`, `*.jpg`, `*.wav`, `*.pth`, `*.MOV`,
+  `Captures/` and `Inference Logs/`.** Only `CoBas/Screenshots/` allows PNG files again. A new picture or recording
   anywhere else is not added by `git add` unless it is forced.
 - **Leave no `__pycache__` behind.** `run-cobas.sh` exports `PYTHONDONTWRITEBYTECODE=1`. Set
   the same variable when you run Python by hand.
