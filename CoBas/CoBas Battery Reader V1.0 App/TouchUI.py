@@ -3,7 +3,7 @@ import math
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk
-from Style import BASE_WINDOW, COLORS, DESIGNS, FONTS, WINDOW, px
+from Style import BASE_WINDOW, COLORS, DESIGNS, FONTS, WINDOW, is_compact, px
 
 
 def chars_for(width, font='button'):
@@ -34,6 +34,11 @@ class TouchDialog(tk.Toplevel):
         # with: one that covers most of a landscape panel covers most of a portrait one.
         height = round(height * BASE_WINDOW['height'] / DESIGNS['landscape']['height'])
         width, height = min(px(width), pw), min(px(height), ph)
+        if is_compact():
+            # On a small panel a dialog covers the whole screen. One that was a
+            # little smaller left a border in which the buttons of the screen
+            # behind showed cut in half, beside and under the dialog's own.
+            width, height = pw, ph
         self.parent_box = (pw, ph, left, top)
         self.size = (width, height)
         self.place_dialog()

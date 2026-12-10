@@ -94,5 +94,7 @@ def apply_styles(root):
     style.map('Touch.TNotebook.Tab', padding=[('selected', tab_padding)], background=[('selected', COLORS['primary'])], foreground=[('selected', COLORS['text'])])
     style.configure('Vertical.TScrollbar', width=px(30), arrowsize=px(26))
     style.configure('ThermalScale.TRadiobutton', font=FONTS['button'], padding=button_padding, background=COLORS['panel_bg'], foreground=COLORS['text'])
-    style.map('ThermalScale.TRadiobutton', foreground=[('disabled', COLORS['muted_text'])])
+    # The theme's own disabled and pressed backgrounds are light grey: a pale box on the dark panel during a capture.
+    style.map('ThermalScale.TRadiobutton', foreground=[('disabled', COLORS['muted_text'])],
+              background=[('disabled', COLORS['panel_bg']), ('active', COLORS['panel_bg'])])
     return style

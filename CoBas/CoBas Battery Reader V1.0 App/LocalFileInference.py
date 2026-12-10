@@ -395,7 +395,7 @@ class LocalFileInferencePanel:
 
     def capture_is_running(self, action):
         """A live estimate needs the processor; keep local inference out of its way."""
-        if self.app.pulse_sequence_active or self.app.export_in_progress:
+        if self.app.pulse_sequence_active or self.app.export_in_progress or self.app.automation_running:
             dialogs.showwarning("Estimate running", f"Wait for the current estimate to finish before {action}.",
                                 parent=self.root)
             return True

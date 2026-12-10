@@ -1,0 +1,613 @@
+"""Automated Real World Inference: one battery through every model, hands off.
+
+An option on the Inference setup tab. Turned on, it asks for the battery's
+real level and the number of chirps per model, then runs a live estimate with
+each installed model in turn (its own chirps for every model, through the same
+capture path as Start Estimate), writes one log for the battery to the
+Inference Logs folder and asks whether to repeat for another battery. "No"
+turns the option off again.
+
+Every model reads its own inputs (one, two or all three of the mmWave frame,
+the thermal frame and the voice recording). The inference engine checks each
+chirp's files against the model that is about to read them
+(``cobas_inference.preprocess.check_inputs``); what the model was given is
+written beside its estimates.
+"""
+
+from __future__ import annotations
+
+import csv
+import time
+import tkinter as tk
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from tkinter import ttk
+
+from InferenceMode import FAMILY_LABELS, GROUND_TRUTH_LEVELS, MATCH_LOGS_FOLDER, discover_models, level_of
+from Style import is_portrait, px
+from TouchUI import NumberControl, TouchDialog, dialogs
+
+TITLE = "Automated Real World Inference"
+DEFAULT_CHIRPS_PER_MODEL = 10
+MAX_CHIRPS_PER_MODEL = 50  # as for a single estimate
+STOP_TEXT = "Stop Automated"
+MODEL_POLL_MS = 150
+NEXT_MODEL_DELAY_MS = 300
+RETRY_DELAY_MS = 1500
+MAX_ATTEMPTS = 2  # a model whose session gave no estimate at all is tried once more
+RADAR_STOP_TIMEOUT_SECONDS = 30.0
+SECONDS_PER_CHIRP = 2.0
+SECONDS_AROUND_A_MODEL = 2.5  # loading the model, starting and stopping the sensors (measured 2.3 to 2.4)
+
+
+def automated_models(choices):
+    """One model for every model type and fusion ratio: its newest regression checkpoint, else its classifier.
+
+    With the sixteen classifiers and the sixteen regression models installed
+    this gives the sixteen regression models, the later training.
+    """
+    newest = {}
+    for choice in choices:
+        key = (choice.path.parent, choice.family)
+        if key not in newest or (choice.regression, choice.run) > (newest[key].regression, newest[key].run):
+            newest[key] = choice
+    return [choice for choice in choices if newest[(choice.path.parent, choice.family)] is choice]
+
+
+def estimated_minutes(model_count, chirps):
+    return max(1, round(model_count * (chirps * SECONDS_PER_CHIRP + SECONDS_AROUND_A_MODEL) / 60.0))
+
+
+# --------------------------------------------------------------------------- #
+# The dialog
+# --------------------------------------------------------------------------- #
+
+class AutomatedSetupDialog(TouchDialog):
+    """Battery level and chirps per model for one run. Finishes with (level, chirps), or None when cancelled."""
+
+    def __init__(self, parent, model_count, chirps=DEFAULT_CHIRPS_PER_MODEL):
+        super().__init__(parent, TITLE, width=700, height=440)
+        self.model_count = model_count
+        self.level = None
+        self.chirps = tk.StringVar(master=self, value=str(chirps))
+        ttk.Label(self.body, text="Battery level (the real level of the battery under test)",
+                  style="PanelText.TLabel", wraplength=self.text_width).pack(anchor="w")
+        levels = ttk.Frame(self.body, style="Panel.TFrame")
+        levels.pack(fill="x", pady=(px(2), px(6)))
+        columns = 4 if is_portrait() else 6  # eleven levels: three rows on a portrait panel, two on a landscape one
+        for column in range(columns):
+            levels.columnconfigure(column, weight=1, uniform="level")
+        self.level_buttons = {}
+        for index, level in enumerate(GROUND_TRUTH_LEVELS):
+            button = ttk.Button(levels, text=f"{level}%", style="Tool.TButton",
+                                command=lambda value=level: self.select_level(value))
+            button.grid(row=index // columns, column=index % columns, sticky="nsew", padx=2, pady=2)
+            self.level_buttons[level] = button
+        ttk.Label(self.body, text="Chirps per model", style="PanelText.TLabel").pack(anchor="w")
+        NumberControl(self.body, self.chirps, "Chirps per model", minimum=1,
+                      maximum=MAX_CHIRPS_PER_MODEL).pack(fill="x", pady=(0, px(4)))
+        self.summary = ttk.Label(self.body, style="PanelText.TLabel", wraplength=self.text_width)
+        self.summary.pack(anchor="w", pady=(0, px(6)))
+        actions = ttk.Frame(self.body, style="Panel.TFrame")
+        actions.pack(side="bottom", fill="x")
+        ttk.Button(actions, text="Cancel", style="Tool.TButton", command=self.cancel).pack(
+            side="left", fill="x", expand=True, padx=(0, 4))
+        self.start = ttk.Button(actions, text="Start", style="Primary.TButton", command=self.accept, state="disabled")
+        self.start.pack(side="left", fill="x", expand=True, padx=(4, 0))
+        self.chirps.trace_add("write", lambda *_: self.refresh_summary())
+        self.refresh_summary()
+
+    def chirp_count(self):
+        try:
+            count = int(self.chirps.get())
+        except ValueError:
+            return None
+        return count if 1 <= count <= MAX_CHIRPS_PER_MODEL else None
+
+    def select_level(self, level):
+        self.level = level
+        for value, button in self.level_buttons.items():
+            button.configure(style="Primary.TButton" if value == level else "Tool.TButton")
+        self.refresh_summary()
+
+    def refresh_summary(self):
+        count = self.chirp_count()
+        if count is None:
+            self.summary.configure(text=f"Chirps per model must be 1 to {MAX_CHIRPS_PER_MODEL}.")
+        else:
+            total = self.model_count * count
+            self.summary.configure(text=(
+                f"{self.model_count} models × {count} chirps = {total} chirps for this battery, "
+                f"about {estimated_minutes(self.model_count, count)} min."
+            ))
+        self.start.configure(state="normal" if count is not None and self.level is not None else "disabled")
+
+    def accept(self):
+        count = self.chirp_count()
+        if count is not None and self.level is not None:
+            self.finish((self.level, count))
+
+
+# --------------------------------------------------------------------------- #
+# The log of one battery
+# --------------------------------------------------------------------------- #
+
+@dataclass
+class ModelRun:
+    """What one model made of its chirps."""
+    choice: object  # InferenceMode.ModelChoice
+    outcomes: list = field(default_factory=list)  # InferenceMode.ChirpOutcome, one per chirp
+    final_label: str | None = None  # the combined estimate's level, e.g. '50%'
+    final_text: str | None = None  # what the screen showed: '50%' or '47.9%'
+    problem: str | None = None  # why the session ended early or gave nothing
+    seconds: float = 0.0
+    attempts: int = 1
+
+    @property
+    def kind(self):
+        return "Regression" if self.choice.regression else "Classifier"
+
+    @property
+    def estimated(self):
+        return [outcome for outcome in self.outcomes if outcome.label is not None]
+
+
+def outcome_value(outcome):
+    """A chirp's estimate as a number: a regression model's percent, or the level a classifier named."""
+    if outcome.percent is not None:
+        return float(outcome.percent)
+    level = level_of(outcome.label)
+    return None if level is None else float(level)
+
+
+@dataclass
+class AutomatedLog:
+    """One battery: every model's chirps against the level the operator entered."""
+    level: int
+    chirps_per_model: int
+    model_count: int
+    started_at: datetime
+    runs: list = field(default_factory=list)
+    finished_at: datetime | None = None
+    end_reason: str | None = None  # None when every model ran
+
+    # -- counting --------------------------------------------------------------
+
+    def is_right(self, outcome):
+        return outcome.label is not None and level_of(outcome.label) == self.level
+
+    def right(self, run):
+        return sum(1 for outcome in run.outcomes if self.is_right(outcome))
+
+    def errors(self, run):
+        values = [outcome_value(outcome) for outcome in run.estimated]
+        return [abs(value - self.level) for value in values if value is not None]
+
+    @property
+    def requested(self):
+        return self.model_count * self.chirps_per_model
+
+    @property
+    def estimated(self):
+        return sum(len(run.estimated) for run in self.runs)
+
+    @property
+    def total_right(self):
+        return sum(self.right(run) for run in self.runs)
+
+    def summary(self):
+        """One line for the screen."""
+        text = f"{self.estimated} of {self.requested} chirps estimated, {self.total_right} right for {self.level}%"
+        return text + (f" ({self.end_reason})" if self.end_reason else "")
+
+    # -- text ------------------------------------------------------------------
+
+    @staticmethod
+    def model_name(run):
+        return FAMILY_LABELS.get(run.choice.family, run.choice.family)
+
+    @staticmethod
+    def inputs_of(run):
+        """(what the model was given, notes) over the run's chirps, each distinct text once."""
+        given = list(dict.fromkeys(outcome.inputs for outcome in run.estimated if outcome.inputs))
+        notes = list(dict.fromkeys(note for outcome in run.estimated for note in outcome.notes))
+        return given, notes
+
+    def text(self):
+        finished = self.finished_at or datetime.now().astimezone()
+        seconds = int((finished - self.started_at).total_seconds())
+        share = f" ({self.total_right / self.estimated:.0%})" if self.estimated else ""
+        lines = [
+            "CoBas automated real world inference",
+            f"Date: {self.started_at:%Y-%m-%d %H:%M:%S}",
+            f"Battery level: {self.level}%",
+            f"Chirps per model: {self.chirps_per_model}",
+            f"Models: {self.model_count} (the newest checkpoint of every model type and fusion ratio)",
+            f"Chirps requested: {self.requested}",
+            f"Chirps estimated: {self.estimated}",
+            f"Chirps right: {self.total_right} of {self.estimated}{share}",
+            f"Outcome: {'ended early: ' + self.end_reason if self.end_reason else 'every model ran'}",
+            f"Duration: {seconds // 60} min {seconds % 60} s",
+            "",
+            "Every model got its own chirps. A regression model's chirp is right when the battery level nearest",
+            f"to its estimate is {self.level}%; a classifier's when it names {self.level}%. Errors are in percentage",
+            "points. Estimate is the mean of a regression model's chirps, or a classifier's vote.",
+            "",
+            f"{'Models folder':<19}{'Model':<26}{'Kind':<12}{'Chirps':>7}{'Right':>7}{'Estimate':>10}{'Mean error':>12}{'Largest':>9}",
+        ]
+        for run in self.runs:
+            errors = self.errors(run)
+            mean = f"{sum(errors) / len(errors):.1f}" if errors else "-"
+            largest = f"{max(errors):.1f}" if errors else "-"
+            done = f"{len(run.estimated)}/{self.chirps_per_model}"
+            lines.append(
+                f"{run.choice.path.parent.name:<19}{self.model_name(run):<26}{run.kind:<12}{done:>7}{self.right(run):>7}"
+                f"{run.final_text or '-':>10}{mean:>12}{largest:>9}"
+            )
+        for number, run in enumerate(self.runs, start=1):
+            given, notes = self.inputs_of(run)
+            lines += [
+                "",
+                f"[{number}] {run.choice.path.parent.name} · {self.model_name(run)} · {run.kind}",
+                f"Checkpoint: {run.choice.path.name}",
+                f"Reads: {', '.join(run.choice.modalities)}",
+                f"Inputs received: {'; '.join(given) if given else 'none'}",
+            ]
+            lines += [f"Note: {note}" for note in notes]
+            if run.problem:
+                lines.append(f"Problem: {run.problem}")
+            if run.attempts > 1:
+                lines.append(f"Attempts: {run.attempts} (the first gave no estimate)")
+            if not run.outcomes:
+                continue
+            regression = any(outcome.percent is not None for outcome in run.outcomes)
+            header = (f"{'Chirp':<7}{'Estimate':<10}{'Nearest':<9}{'Error':<7}Right" if regression
+                      else f"{'Chirp':<7}{'Estimate':<10}{'Confidence':<12}{'Error':<7}Right")
+            lines.append(header)
+            for outcome in sorted(run.outcomes, key=lambda outcome: outcome.chirp):
+                right = "yes" if self.is_right(outcome) else "no"
+                if outcome.label is None:
+                    lines.append(f"{outcome.chirp:<7}no estimate: {outcome.problem}")
+                    continue
+                error = abs(outcome_value(outcome) - self.level) if outcome_value(outcome) is not None else float("nan")
+                if outcome.percent is not None:
+                    estimate = f"{outcome.percent:.1f}%"
+                    lines.append(f"{outcome.chirp:<7}{estimate:<10}{outcome.label:<9}{error:<7.1f}{right}")
+                else:
+                    confidence = "-" if outcome.confidence is None else f"{outcome.confidence:.0%}"
+                    lines.append(f"{outcome.chirp:<7}{outcome.label:<10}{confidence:<12}{error:<7.1f}{right}")
+        return "\n".join(lines) + "\n"
+
+    # -- table -----------------------------------------------------------------
+
+    COLUMNS = ("date", "battery_level", "models_folder", "model", "kind", "checkpoint", "chirp", "estimate_percent",
+               "nearest_level", "error", "right", "confidence", "inputs", "notes", "problem")
+
+    def rows(self):
+        """One row per chirp, for a spreadsheet."""
+        for run in self.runs:
+            common = {
+                "date": f"{self.started_at:%Y-%m-%d %H:%M:%S}", "battery_level": self.level,
+                "models_folder": run.choice.path.parent.name, "model": self.model_name(run), "kind": run.kind,
+                "checkpoint": run.choice.path.name,
+            }
+            if not run.outcomes:
+                yield {**common, "problem": run.problem or "no chirp ran"}
+            for outcome in sorted(run.outcomes, key=lambda outcome: outcome.chirp):
+                value = outcome_value(outcome)
+                yield {
+                    **common, "chirp": outcome.chirp,
+                    "estimate_percent": "" if value is None else f"{value:.2f}",
+                    "nearest_level": "" if outcome.label is None else outcome.label.rstrip("%"),
+                    "error": "" if value is None else f"{abs(value - self.level):.2f}",
+                    "right": "yes" if self.is_right(outcome) else "no",
+                    "confidence": "" if outcome.confidence is None else f"{outcome.confidence:.4f}",
+                    "inputs": outcome.inputs or "", "notes": "; ".join(outcome.notes),
+                    "problem": outcome.problem or "",
+                }
+
+    def write(self, directory):
+        """Save the report and the per-chirp table in ``directory``; returns the report's path."""
+        directory = Path(directory)
+        directory.mkdir(parents=True, exist_ok=True)
+        stem = f"automated_inference_{self.level}_Percent_{self.started_at:%Y%m%d_%H%M%S}"
+        report = directory / f"{stem}.txt"
+        report.write_text(self.text(), encoding="utf-8")
+        with (directory / f"{stem}.csv").open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=self.COLUMNS, restval="")
+            writer.writeheader()
+            writer.writerows(self.rows())
+        return report
+
+
+# --------------------------------------------------------------------------- #
+# The run
+# --------------------------------------------------------------------------- #
+
+class AutomatedInference:
+    """Drive the app through one estimate per model and keep the option's on/off state.
+
+    The app calls ``toggle`` (the option's button), ``request_stop`` (the Stop
+    button while a run is going), ``session_finished`` (after every estimate)
+    and ``status_text`` (to mark the status line). Everything runs on the Tk
+    thread; timers carry the run's generation so that a stopped run's timers do
+    nothing.
+    """
+
+    def __init__(self, app):
+        self.app = app
+        self.enabled = False
+        self.running = False
+        self.button = None
+        self.generation = 0
+        self.stop_requested = False
+        self.ask_repeat_afterwards = True
+        self.models = []
+        self.index = 0
+        self.attempt = 1
+        self.session_began = 0.0
+        self.log = None
+        self.saved_chirps = None
+        self.saved_model = None
+        self.chirps = DEFAULT_CHIRPS_PER_MODEL
+
+    # -- the option's button ---------------------------------------------------
+
+    def build_button(self, parent):
+        self.button = ttk.Button(parent, command=self.toggle)
+        self.refresh_button()
+        return self.button
+
+    def refresh_button(self):
+        if self.button is None:
+            return
+        if self.running:
+            state = f"{min(self.index + 1, len(self.models))}/{len(self.models)}"
+        else:
+            state = "On" if self.enabled else "Off"
+        self.button.configure(text=f"{TITLE}: {state}", style="Primary.TButton" if self.enabled else "Tool.TButton")
+
+    def toggle(self):
+        app = self.app
+        if self.enabled and self.running:
+            if dialogs.askyesno(TITLE, "Stop the automated run and turn this option off?\n\n"
+                                       "What was estimated so far is saved in the log.", parent=app.root):
+                self.ask_repeat_afterwards = False
+                self.request_stop()
+            return
+        if self.enabled:
+            self.disable()
+            return
+        if app.pulse_sequence_active or app.export_in_progress or app.is_preparing_tracking:
+            dialogs.showwarning("Estimate running", "Wait for the current estimate to finish before turning this on.",
+                                parent=app.root)
+            return
+        self.enabled = True
+        self.refresh_button()
+        self.ask_and_start()
+
+    def disable(self):
+        self.enabled = False
+        self.refresh_button()
+        self.app.refresh_info_panel()
+
+    # -- one battery -----------------------------------------------------------
+
+    def ask_and_start(self):
+        app = self.app
+        models = automated_models(discover_models())
+        if not models:
+            dialogs.showwarning("No model", "No models found, so there is nothing to run.", parent=app.root)
+            self.disable()
+            return
+        answer = AutomatedSetupDialog(app.root, len(models), self.chirps).show()
+        if answer is None or app.is_closing:
+            self.disable()
+            return
+        self.start_run(models, *answer)
+
+    def start_run(self, models, level, chirps):
+        app = self.app
+        self.generation += 1
+        self.models, self.index, self.attempt = list(models), 0, 1
+        self.stop_requested = False
+        self.ask_repeat_afterwards = True
+        self.chirps = chirps
+        self.saved_chirps = app.pulse_count_text.get()
+        self.saved_model = app.selected_model
+        self.log = AutomatedLog(level, chirps, len(self.models), datetime.now().astimezone())
+        self.running = True
+        app.set_capture_options_state(False)
+        app.refresh_info_panel()
+        app.notebook.select(0)  # the live sensors, as for a single estimate
+        self.load_next()
+
+    def after(self, delay_ms, callback, *args):
+        generation = self.generation
+
+        def run():
+            if generation == self.generation and self.running and not self.app.is_closing:
+                callback(*args)
+
+        self.app.root.after(delay_ms, run)
+
+    def show_stop_button(self):
+        self.app.track_button.configure(text=STOP_TEXT, style="Stop.TButton", state="normal")
+
+    def load_next(self):
+        app = self.app
+        if self.stop_requested or self.index >= len(self.models):
+            self.finish_run()
+            return
+        choice = self.models[self.index]
+        app.selected_model = choice
+        app.refresh_model_button()
+        self.refresh_button()
+        self.show_stop_button()
+        app.inference.select_model(choice)
+        self.after(MODEL_POLL_MS, self.wait_for_model, choice)
+
+    def wait_for_model(self, choice):
+        engine = self.app.inference
+        if self.stop_requested:
+            self.finish_run()
+        elif engine.is_loading:
+            self.after(MODEL_POLL_MS, self.wait_for_model, choice)
+        elif not engine.is_ready or engine.choice is not choice:
+            self.log.runs.append(ModelRun(choice, problem="the model could not be loaded"))
+            self.index += 1
+            self.after(NEXT_MODEL_DELAY_MS, self.load_next)
+        else:
+            self.start_session(choice, time.monotonic())
+
+    def start_session(self, choice, waiting_since):
+        app = self.app
+        if self.stop_requested:
+            self.finish_run()
+            return
+        if app.mmwave_capture.is_running or app.export_in_progress or app.pulse_sequence_active:
+            # The sensors of the model before are still stopping.
+            if time.monotonic() - waiting_since > RADAR_STOP_TIMEOUT_SECONDS:
+                self.log.runs.append(ModelRun(choice, problem="the radar did not stop after the model before"))
+                self.finish_run("the radar did not stop after a model")
+            else:
+                self.after(NEXT_MODEL_DELAY_MS, self.start_session, choice, waiting_since)
+            return
+        app.pulse_count_text.set(str(self.chirps))
+        self.session_began = time.monotonic()
+        app.start_tracking()
+        if app.pulse_sequence_active:
+            self.show_stop_button()  # the button ends the battery's run, so it says so during an estimate too
+        if not app.pulse_sequence_active and not app.export_in_progress:
+            # start_tracking explained why on screen; nothing is running, so the run cannot go on.
+            self.log.runs.append(ModelRun(choice, problem="the estimate could not start"))
+            self.finish_run("an estimate could not start")
+
+    def session_finished(self):
+        """The app finished one estimate (its inputs are deleted): keep the result and go on."""
+        if not self.running:
+            return
+        app = self.app
+        choice = self.models[self.index]
+        outcomes, combined = app.inference.session_outcomes()
+        run = ModelRun(
+            choice, outcomes,
+            final_label=combined.label if combined is not None else None,
+            final_text=combined.text if combined is not None else None,
+            problem=app.inference_notice, seconds=time.monotonic() - self.session_began, attempts=self.attempt,
+        )
+        app.set_capture_options_state(False)
+        self.show_stop_button()
+        app.update_status(f"Status: {len(run.estimated)} of {self.chirps} chirps estimated",
+                          "● IDLE" if run.estimated else "● WARNING")
+        if self.stop_requested:
+            self.log.runs.append(run)
+            self.finish_run()
+        elif not run.estimated and self.attempt < MAX_ATTEMPTS:
+            # A sensor that did not start often does on a second try.
+            self.attempt += 1
+            self.after(RETRY_DELAY_MS, self.start_session, choice, time.monotonic())
+        else:
+            self.log.runs.append(run)
+            if not run.estimated:
+                self.finish_run(f"no chirp could be estimated with {choice.short_label}"
+                                + (f": {run.problem}" if run.problem else ""))
+                return
+            self.index += 1
+            self.attempt = 1
+            self.after(NEXT_MODEL_DELAY_MS, self.load_next)
+
+    def request_stop(self):
+        """Stop the run: now between two models, else as soon as the running estimate has finished."""
+        if not self.running:
+            return
+        app = self.app
+        self.stop_requested = True
+        if app.pulse_sequence_active:
+            app.stop_tracking()  # its chirps so far arrive through session_finished
+        elif not app.export_in_progress:
+            self.finish_run()
+
+    def finish_run(self, reason=None):
+        app = self.app
+        log = self.log
+        self.running = False
+        self.generation += 1
+        log.finished_at = datetime.now().astimezone()
+        if reason:
+            log.end_reason = reason
+        elif self.stop_requested:
+            log.end_reason = f"stopped by the operator at model {min(self.index + 1, len(self.models))} of {len(self.models)}"
+        # Give the operator's own settings back.
+        app.pulse_count_text.set(self.saved_chirps)
+        app.selected_model = self.saved_model
+        app.refresh_model_button()
+        if self.saved_model is not None and app.inference.choice is not self.saved_model:
+            app.inference.select_model(self.saved_model)
+        app.set_capture_options_state(True)
+        app.track_button.configure(text=app.start_button_text(), style="Start.TButton", state="normal")
+        if log.runs:
+            try:
+                log.write(Path(app.base_dir) / MATCH_LOGS_FOLDER)
+                saved, fine = f"Log saved in {MATCH_LOGS_FOLDER}", True
+            except OSError as error:
+                print(f"[WARNING] Automated inference log could not be saved: {error}")
+                saved, fine = f"The log could not be saved ({error})", False
+            message = f"{log.summary()}. {saved}."
+            # One line of a small panel; the question that follows and the log say the rest.
+            line = (f"Auto {log.level}%: {log.estimated}/{log.requested} chirps, {log.total_right} right"
+                    + (", ended early" if log.end_reason else "") + (". Log saved." if fine else ". Log not saved."))
+        else:
+            message, fine = "Stopped before any model ran; no log was written.", False
+            line = "Automated run stopped before any model ran."
+        self.refresh_button()
+        app.refresh_info_panel()
+        self.announce(self.generation, message, f"Status: {line}", "● IDLE" if fine and not log.end_reason else "● WARNING")
+
+    def announce(self, generation, message, line, indicator, settled=False):
+        """Show the result once the operator's model is loaded again; loading writes to the status line too."""
+        app = self.app
+        if app.is_closing or generation != self.generation:
+            return
+        if app.inference.is_loading or not settled:
+            # One more turn after loading ends lets the engine's own "Model ready" line arrive first.
+            app.root.after(MODEL_POLL_MS, self.announce, generation, message, line, indicator, not app.inference.is_loading)
+            return
+        app.update_status(line, indicator)
+        if self.ask_repeat_afterwards:
+            self.ask_repeat(message)
+        else:
+            self.disable()
+
+    def ask_repeat(self, message):
+        app = self.app
+        if app.is_closing or not self.enabled or self.running:
+            return
+        if dialogs.askyesno(TITLE, f"Battery {self.log.level}%: {message}\n\nRepeat with another battery?",
+                            parent=app.root):
+            self.ask_and_start()
+        else:
+            self.disable()
+
+    def close(self):
+        """The app is closing: keep what a running battery has so far."""
+        if self.running and self.log is not None and self.log.runs:
+            self.log.finished_at = datetime.now().astimezone()
+            self.log.end_reason = "the app was closed"
+            try:
+                self.log.write(Path(self.app.base_dir) / MATCH_LOGS_FOLDER)
+            except OSError as error:
+                print(f"[WARNING] Automated inference log could not be saved: {error}")
+        self.running = False
+        self.generation += 1
+
+    # -- what the app shows ------------------------------------------------------
+
+    def status_text(self, message):
+        """The status line during a run, 'Auto 3/16: Position 1/1, chirp 2/10', kept to one line of a small panel."""
+        if not self.running:
+            return message
+        text = message[len("Status: "):] if message.startswith("Status: ") else message
+        text = text.replace("; finishing the estimate", "")  # the run goes on to the next model
+        return f"Auto {min(self.index + 1, len(self.models))}/{len(self.models)}: {text}"

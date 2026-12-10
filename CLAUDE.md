@@ -45,7 +45,8 @@ python3 -m venv .venv
 The README's "What is in this repository" table lists every folder. The main ones:
 
 - `CoBas/CoBas Battery Reader V1.0 App/`: the app. `CoBas_V1.py` is the entry point,
-  `InferenceMode.py` and `LocalFileInference.py` are the inference screens, and
+  `InferenceMode.py` and `LocalFileInference.py` are the inference screens,
+  `AutomatedInference.py` runs one battery through every model and logs it, and
   `Camera/thermal_camera/` and `MMWave/` talk to the sensors.
 - `CoBas/Inference/cobas_inference/`: model loading, preprocessing and the command line.
 - `CoBas/Hardware/`: the thermal camera driver (`mlx90642-library/`), the Arduino Nano ESP32

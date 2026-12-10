@@ -39,6 +39,16 @@ It asks how it will be used:
   A ground truth (the battery's real level) can be set on the Inference setup
   tab; each session then writes how many chirps matched it to
   `Inference Logs/inference_matches_<session name>.txt` in the app folder.
+- **Automated Real World Inference**, an option on the Inference setup tab,
+  takes one battery through every model without further taps. Turned on, it
+  asks for the battery's real level and the chirps per model (10 by default,
+  which is 160 chirps for the 16 models), runs a live estimate with each model
+  in turn, writes the results to
+  `Inference Logs/automated_inference_<level>_Percent_<date>_<time>.txt` and
+  `.csv`, and asks whether to repeat with another battery. "No" turns the
+  option off. The
+  [inference README](CoBas/Inference/README.md#automated-real-world-inference-2026-12-10)
+  describes it.
 - **Local File Inference**, a tab in Inference mode, estimates the battery
   level of one file already on disk: a thermal image, a mmWave frame, a fused
   image, or a voice recording, which is converted to its spectrogram first.

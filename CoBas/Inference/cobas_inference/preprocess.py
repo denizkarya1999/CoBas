@@ -7,6 +7,7 @@ to the one that was used in training (see tests/test_parity.py).
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, Sequence
 
@@ -14,19 +15,25 @@ import numpy as np
 from PIL import Image
 
 from .specs import (
+    CHIRP_SECONDS,
     DIV255,
     FUSED_SIZE,
     IMAGENET,
     IMAGENET_MEAN,
     IMAGENET_STD,
+    MMWAVE,
+    MMWAVE_FRAME_SIZE,
     MODEL_INPUT_SIZE,
     NATIVE,
     PER_IMAGE_MINMAX,
     RAW255,
     RESIZE224,
     RESIZE256_CROP224,
+    THERMAL,
+    THERMAL_FRAME_SIZE,
     UNIT,
     VOICE,
+    VOICE_SAMPLE_RATE,
     FusionSpec,
     ImageSpec,
     VoiceSpec,
@@ -301,6 +308,97 @@ def modality_arrays(paths: Mapping[str, str | Path], spec: FusionSpec) -> list[n
 
 def fused_image(paths: Mapping[str, str | Path], spec: FusionSpec) -> np.ndarray:
     return fuse(modality_arrays(paths, spec), spec.weights, spec.fusion_norm)
+
+
+# --------------------------------------------------------------------------- #
+# Is one chirp what a model can read?
+# --------------------------------------------------------------------------- #
+
+MODALITY_NAMES = {MMWAVE: "mmWave", THERMAL: "thermal", VOICE: "voice"}
+_FRAME_SIZES = {MMWAVE: MMWAVE_FRAME_SIZE, THERMAL: THERMAL_FRAME_SIZE}
+
+
+@dataclass(frozen=True)
+class InputCheck:
+    """What one chirp gave a model, and where that differs from the model's training data.
+
+    ``received`` describes each file the model reads, in the model's own order
+    ('724x256', '48000 Hz, 2.00 s'). ``notes`` are differences the model still
+    runs with; ``check_inputs`` raises for the ones it cannot run with.
+    """
+
+    received: Mapping[str, str]
+    notes: tuple[str, ...] = ()
+
+    def describe(self) -> str:
+        """One line for a log: 'mmWave 724x256, thermal 640x480, voice 48000 Hz 2.00 s'."""
+        return ", ".join(f"{MODALITY_NAMES[name]} {text.replace(',', '')}" for name, text in self.received.items())
+
+
+def _audio_facts(path: Path) -> tuple[int, float]:
+    """(sample rate in Hz, length in seconds) of a recording, read from its header."""
+    import soundfile  # a librosa dependency; local so the package imports without audio libraries
+
+    try:
+        info = soundfile.info(str(path))
+    except Exception as error:  # soundfile raises its own error types for unreadable files
+        raise ValueError(f"the voice recording {path.name} cannot be read") from error
+    return int(info.samplerate), float(info.frames) / float(info.samplerate or 1)
+
+
+def check_inputs(paths: Mapping[str, str | Path], spec: FusionSpec) -> InputCheck:
+    """Make sure one chirp's files are what ``spec``'s model reads, before it reads them.
+
+    Every model takes its own inputs: one, two or all three of the mmWave
+    frame, the thermal frame and the voice recording. A ValueError says which
+    input is missing or cannot be used (an unreadable picture, a radar frame far
+    too large for the mmWave standalone, a recording sampled too low for the
+    17.5-20 kHz band). Differences from the training recordings that the model
+    still runs with (another frame size, sample rate or length) come back as
+    notes, so that a log can show them beside the estimate.
+    """
+    received: dict[str, str] = {}
+    notes: list[str] = []
+    needs = ", ".join(MODALITY_NAMES[name] for name in spec.modalities)
+    for name in spec.modalities:
+        label = MODALITY_NAMES[name]
+        if paths.get(name) is None:
+            raise ValueError(f"the {label} input is missing (this model reads {needs})")
+        path = Path(paths[name])
+        if not path.is_file():
+            raise ValueError(f"the {label} file {path.name} does not exist")
+        if name == VOICE:
+            if spec.voice is None:
+                raise ValueError("this model has no recipe for a voice recording")
+            sample_rate, seconds = _audio_facts(path)
+            received[name] = f"{sample_rate} Hz, {seconds:.2f} s"
+            if seconds <= 0:
+                raise ValueError(f"the voice recording {path.name} is empty")
+            if sample_rate / 2.0 <= spec.voice.fmin:
+                raise ValueError(
+                    f"the voice recording is sampled at {sample_rate} Hz, too low for the "
+                    f"{spec.voice.fmin:g}-{spec.voice.fmax:g} Hz band this model reads"
+                )
+            if sample_rate != VOICE_SAMPLE_RATE:
+                notes.append(f"voice is sampled at {sample_rate} Hz (the models were trained on {VOICE_SAMPLE_RATE} Hz)")
+            if abs(seconds - CHIRP_SECONDS) > 0.1:
+                notes.append(f"voice lasts {seconds:.2f} s (the models were trained on {CHIRP_SECONDS:g} s recordings)")
+            continue
+        try:
+            with Image.open(path) as image:
+                width, height = image.size
+        except (OSError, ValueError) as error:
+            raise ValueError(f"the {label} file {path.name} cannot be read as a picture") from error
+        received[name] = f"{width}x{height}"
+        if spec.tensor_pipeline == NATIVE and width * height > NATIVE_MAX_PIXELS:
+            raise ValueError(
+                f"the {label} frame is {width}x{height}, too large for this model, "
+                f"which runs on a radar frame at its own size ({MMWAVE_FRAME_SIZE[0]}x{MMWAVE_FRAME_SIZE[1]})"
+            )
+        expected = _FRAME_SIZES[name]
+        if (width, height) != expected:
+            notes.append(f"{label} frame is {width}x{height} (the models were trained on {expected[0]}x{expected[1]})")
+    return InputCheck(received, tuple(notes))
 
 
 def model_input(paths: Mapping[str, str | Path], spec: FusionSpec) -> np.ndarray:

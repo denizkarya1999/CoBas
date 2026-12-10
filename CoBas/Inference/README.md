@@ -173,6 +173,116 @@ line shows the count after each session. `Inference Logs/` is ignored by git.
 The app side lives in `CoBas Battery Reader V1.0 App/InferenceMode.py`; the
 capture, pulse and sensor code is untouched.
 
+#### Automated Real World Inference (2026-12-10)
+
+The "Inference setup" tab has a button, "Automated Real World Inference: Off".
+It takes one battery of known level through every model with no further taps:
+
+1. Tapping the button turns the option on and opens a dialog that asks for the
+   **battery level** (0%, 10%, ... 100%) and the **chirps per model** (1 to 50,
+   10 by default). The dialog shows what that comes to, for example
+   "16 models × 10 chirps = 160 chirps for this battery, about 6 min."
+   Cancel turns the option off again.
+2. Start runs a live estimate with each model in turn, through the same
+   capture path as "Start Estimate". Every model gets its own chirps. The
+   status line reads "Auto 3/16: Position 1/1, chirp 4/10" and the button
+   shows "3/16".
+3. When the last model has finished, the results are written to
+   `Inference Logs` and a question asks "Repeat with another battery?". Yes
+   opens the dialog again; No turns the option off until it is tapped again.
+
+**Models.** One model runs for every model type and fusion ratio: its newest
+regression checkpoint, or its classifier where there is none. With the 16
+classifiers and the 16 regression models installed, that is the 16 regression
+models (`AutomatedInference.automated_models`).
+
+**Inputs.** Every model reads its own inputs: one, two or all three of the
+mmWave frame, the thermal frame and the voice recording. Before a model reads a
+chirp, `preprocess.check_inputs` (also `Predictor.check_inputs`) compares the
+chirp's files with what that model was trained on. This now runs for every live
+estimate, not only for an automated run.
+
+- It refuses a chirp the model cannot use: an input the model reads is missing,
+  a picture cannot be opened, a frame is far too large for the mmWave
+  standalone (which runs at the frame's own size), or a recording is sampled
+  too low for the 17.5–20 kHz band. The chirp is logged as "no estimate" with
+  the reason.
+- It notes a difference the model still runs with: a frame that is not 724×256
+  (mmWave) or 640×480 (thermal), a recording that is not at 48,000 Hz or not
+  2 s long. These sizes are in `specs.py`.
+- What the model was given is written beside its estimates, for example
+  "mmWave 724x256, thermal 640x480, voice 48000 Hz 2.00 s".
+
+**The log.** One battery writes two files to `Inference Logs`:
+`automated_inference_<level>_Percent_<date>_<time>.txt` and a `.csv` of the
+same name with one row per chirp. The text file starts like this:
+
+```
+CoBas automated real world inference
+Date: 2026-12-10 13:14:07
+Battery level: 50%
+Chirps per model: 10
+Models: 16 (the newest checkpoint of every model type and fusion ratio)
+Chirps requested: 160
+Chirps estimated: 160
+Chirps right: 63 of 160 (39%)
+Outcome: every model ran
+Duration: 5 min 56 s
+
+Models folder      Model                     Kind         Chirps  Right  Estimate  Mean error  Largest
+1 - 1 - 1 Fusions  mmWave + Thermal + Voice  Regression    10/10     10     50.2%         1.5      4.2
+1 - 1 - 2 Fusions  mmWave + Thermal + Voice  Regression    10/10      9     52.6%         2.6      6.7
+```
+
+After the table every model has its own block: the checkpoint, what it reads,
+the inputs it received, any note or problem, and one line per chirp with the
+estimate, the nearest level, the error and whether it was right. A regression
+model's chirp is right when the battery level nearest to its estimate is the
+level that was entered; a classifier's when it names that level. "Estimate" is
+the mean of a regression model's chirps, or a classifier's vote.
+
+**Stopping.** While a run is going the footer button reads "Stop Automated".
+It ends the battery's run, not only the current model: the log is written with
+what was estimated so far and says "ended early: stopped by the operator at
+model N of 16", and the repeat question follows. Tapping the option's own
+button during a run asks whether to stop and turn the option off; then no
+repeat question follows. A model whose session gave no estimate at all (a
+sensor that did not start) is tried once more; if it fails again the run ends
+there and the log says why. During a run the model, the ground truth and the
+chirp count are locked, and they come back as the operator left them
+afterwards. No ground-truth match log is written for an automated run; its own
+log replaces it. The sensor inputs are deleted after every model, as for any
+estimate.
+
+**Small panels.** On the 3.5-inch panel every dialog now covers the whole
+screen. Before, a dialog was a little smaller than the panel, and the buttons
+of the screen behind showed cut in half around it (a strip of the Start button
+under a dialog's own Yes button, for example). The status lines of an automated
+run are kept to one line of the panel.
+
+Checked on the Raspberry Pi on 2026-12-10 with the radar, the thermal camera,
+the speaker and the microphone:
+
+- **A default battery.** 10 chirps for each of the 16 models: 160 of 160 chirps
+  estimated in 5 min 56 s, 22.3 s per model, and every chirp passed the input
+  check with no note. That is the run in the example above. The level entered
+  for it was a stand-in, because the level of the battery on the bench was not
+  known; the run shows that the option works, not how accurate the models are.
+- **One chirp per model.** 16 of 16 estimated in 1 min 10 s.
+- **Stopping.** "Stop Automated" during the second model wrote a log with the
+  first model's chirps and asked to repeat. Turning the option off during a run
+  wrote the log and asked nothing. Cancel in the dialog turned the option off.
+  The operator's model and chirp count were restored each time.
+- **An ordinary estimate** with a ground truth still wrote its own match log.
+- **Layout.** A script measured every button on 15 screens in portrait
+  (320×480) and again in landscape (480×320): the four tabs, the option's
+  dialog and its keypad, the repeat question, the model picker, the ground
+  truth dialog, and the live, between-models and setup screens during a real
+  run. No button was off the panel, cut by its frame, overlapping another or
+  narrower than its text, and every dialog covered the panel.
+
+The option lives in `CoBas Battery Reader V1.0 App/AutomatedInference.py`.
+
 ### Local File Inference
 
 Inference Mode also has a **Local File Inference** tab that estimates the

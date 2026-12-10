@@ -42,6 +42,15 @@ IMAGENET_STD = (0.229, 0.224, 0.225)
 FUSED_SIZE = 256
 MODEL_INPUT_SIZE = 224
 
+# What the Battery Reader app saves for one chirp, and so what every model was
+# trained on (the same in the October and December 2026 datasets).
+# ``preprocess.check_inputs`` compares a chirp's files with these before a
+# model reads them.
+MMWAVE_FRAME_SIZE = (724, 256)  # range-angle frame, width x height
+THERMAL_FRAME_SIZE = (640, 480)  # rendered thermal frame, width x height
+VOICE_SAMPLE_RATE = 48_000  # Hz, mono
+CHIRP_SECONDS = 2.0  # length of one voice recording
+
 # Fusion arithmetic modes (see preprocess.fuse).
 PER_IMAGE_MINMAX = "per_image_minmax"  # each image min-max -> [0,1], weighted sum, x255
 DIV255 = "div255"  # each image /255, weighted sum, clip [0,1], x255

@@ -23,6 +23,7 @@ from TouchUI import NumberControl, ask_number, dialogs as messagebox
 
 from AudioDevices import list_audio_choices
 from About import show_about_window
+from AutomatedInference import AutomatedInference
 from Camera.thermal_camera import ThermalCamera
 from Display import can_rotate, find_touch_display, load_rotation, prepare_touch_display, rotate_touch_display, save_rotation
 from InferenceMode import (
@@ -174,6 +175,7 @@ class CoBasV1App:
         )
         self.mmwave_capture = self.new_mmwave_capture()
         self.inference = None
+        self.automation = None  # Inference Mode: the Automated Real World Inference option
         self.selected_model = None
         self.model_choices = []
         # Inference Mode: the battery's real level when the operator entered one, and
@@ -187,6 +189,7 @@ class CoBasV1App:
                 self.handle_inference_status,
                 self.handle_inference_error,
             )
+            self.automation = AutomatedInference(self)
             self.model_choices = discover_models()
             self.selected_model = default_model(self.model_choices)
             saved_model = (self.restart_state or {}).get("model")  # the model in use before the panel was turned
@@ -263,6 +266,11 @@ class CoBasV1App:
 
     def start_button_text(self):
         return "Start Estimate" if self.inference_mode else "Start Tracking"
+
+    @property
+    def automation_running(self):
+        """True while Automated Real World Inference is taking a battery through the models."""
+        return self.automation is not None and self.automation.running
 
     def capture_settings(self):
         """The settings an operator chooses once and expects to keep for every battery."""
@@ -473,7 +481,7 @@ class CoBasV1App:
         """Local File Inference has its own read-out, so the live-capture footer
         makes way for the picture there unless a capture is running."""
         on_local_file = self.notebook.select() == str(self.local_file_tab)
-        if on_local_file and not (self.pulse_sequence_active or self.export_in_progress):
+        if on_local_file and not (self.pulse_sequence_active or self.export_in_progress or self.automation_running):
             self.footer.pack_forget()
         elif not self.footer.winfo_manager():
             self.footer.pack(side="bottom", fill="x", before=self.notebook)
@@ -548,7 +556,7 @@ class CoBasV1App:
         if self.export_in_progress:
             messagebox.showinfo("Saving capture", "Please wait for saving to finish before closing CoBas.", parent=self.root)
             return
-        if self.pulse_sequence_active:
+        if self.pulse_sequence_active or self.automation_running:
             if not messagebox.askokcancel("Close CoBas?", "A capture or export may still be running. Close the app?", parent=self.root):
                 return
         self.on_close()
@@ -646,11 +654,14 @@ class CoBasV1App:
                                               style="Tool.TButton", command=self.choose_ground_truth)
         self.ground_truth_button.pack(fill="x", pady=(0, px(6)))
         self.pulse_count_spinbox = self.build_spinbox_row(parent, "Chirps per estimate", self.pulse_count_text, 50)
-        ttk.Label(
-            parent,
-            text="More chirps are averaged for a steadier answer.",
-            style="PanelText.TLabel", wraplength=px(350),
-        ).pack(anchor="w", pady=(2, 0))
+        if is_portrait() or not is_compact():  # a small landscape panel needs the height for the button below
+            ttk.Label(
+                parent,
+                text="More chirps are averaged for a steadier answer.",
+                style="PanelText.TLabel", wraplength=px(350),
+            ).pack(anchor="w", pady=(2, 0))
+        # One battery through every model, logged: see AutomatedInference.
+        self.automation.build_button(parent).pack(fill="x", pady=(px(6), 0))
         self.refresh_model_button()
 
     def refresh_model_button(self):
@@ -663,7 +674,7 @@ class CoBasV1App:
         self.model_button.configure(text=text if len(text) <= 44 else text[:41] + "…")
 
     def choose_model(self):
-        if self.pulse_sequence_active or self.export_in_progress:
+        if self.pulse_sequence_active or self.export_in_progress or self.automation_running:
             messagebox.showwarning("Estimate running", "Wait for the current estimate to finish before changing the model.", parent=self.root)
             return
         self.model_choices = discover_models()
@@ -686,8 +697,8 @@ class CoBasV1App:
 
     def new_match_log(self, chirp_count):
         """The record of the session that is starting; None when no ground truth is set."""
-        if self.ground_truth is None:
-            return None
+        if self.ground_truth is None or self.automation_running:
+            return None  # an automated run keeps its own log of the battery
         return MatchLog(
             session_name=os.path.basename(self.captures_dir),
             ground_truth=self.ground_truth,
@@ -770,6 +781,9 @@ class CoBasV1App:
             label.image = None
         if not self.inference_result_shown:
             self.record_timer_label.configure(text=format_battery_level("—"))
+        if self.automation_running:
+            self.automation.session_finished()  # on to the next model
+            return
         if not removed:
             self.update_status(
                 f"Status: Some inputs could not be deleted from {self.captures_dir}", "● WARNING"
@@ -803,6 +817,7 @@ class CoBasV1App:
 
     def set_capture_options_state(self, enabled):
         """Enable or lock capture settings while sensor collection is active."""
+        enabled = enabled and not self.automation_running  # locked between an automated run's models too
         state = "normal" if enabled else "disabled"
         self.pulse_count_spinbox.configure(state=state)
         for button in self.position_mode_buttons.values():
@@ -881,6 +896,8 @@ class CoBasV1App:
         return width, height
 
     def update_status(self, message, indicator="● READY"):
+        if self.automation_running:
+            message = self.automation.status_text(message)
         self.status_label.config(text=message)
         self.live_indicator_label.config(
             text=indicator,
@@ -914,6 +931,9 @@ class CoBasV1App:
         self.speaker_info_label.config(text=f"Speaker: {self.audio.speaker_device_name}")
         if not self.inference_mode:
             output = f"{self.captures_dir}/"
+        elif self.automation is not None and self.automation.enabled:
+            output = (f"an automated run is logged in {MATCH_LOGS_FOLDER}; "
+                      "inference inputs are deleted after each estimate")
         elif self.ground_truth is None:
             output = "none; inference inputs are deleted after each estimate"
         else:
@@ -1103,7 +1123,9 @@ class CoBasV1App:
     def toggle_tracking(self):
         if self.export_in_progress or self.is_closing:
             return
-        if self.pulse_sequence_active:
+        if self.automation_running:
+            self.automation.request_stop()  # ends the battery's run, not just this model's estimate
+        elif self.pulse_sequence_active:
             self.stop_tracking()
         elif not self.is_preparing_tracking:
             self.start_tracking()
@@ -2086,7 +2108,7 @@ class CoBasV1App:
 
     def change_display_rotation(self, rotation):
         """Turn the touch panel, then relaunch so the layout fits the new shape (touch follows the output)."""
-        if self.pulse_sequence_active or self.export_in_progress or self.is_closing:
+        if self.pulse_sequence_active or self.export_in_progress or self.is_closing or self.automation_running:
             messagebox.showwarning("Capture active", "Stop tracking before turning the screen.", parent=self.root)
             return
         save_rotation(rotation)
@@ -2130,6 +2152,8 @@ class CoBasV1App:
         if self.is_closing or self.export_in_progress:
             return
         self.is_closing = True
+        if self.automation is not None:
+            self.automation.close()  # a running battery keeps what it has so far
         for after_id in (self.mmwave_poll_after_id, self.display_check_after_id):
             if after_id is not None:
                 try:

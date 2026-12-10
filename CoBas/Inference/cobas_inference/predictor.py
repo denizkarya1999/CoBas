@@ -169,6 +169,10 @@ class Predictor:
     def model_input(self, paths: Mapping[str, str | Path]) -> np.ndarray:
         return preprocess.model_input(paths, self.spec)
 
+    def check_inputs(self, paths: Mapping[str, str | Path]) -> preprocess.InputCheck:
+        """Make sure one chirp's files are what this model reads; raises ValueError when not."""
+        return preprocess.check_inputs(paths, self.spec)
+
     # -- inference -----------------------------------------------------------
 
     def _run(self, x: np.ndarray, started: float):

@@ -305,12 +305,16 @@ class ChirpOutcome:
 
     ``label`` is the level it counts as ('50%'). A regression model also gives
     ``percent``, its estimate as a number; a classifier gives ``confidence``.
+    ``inputs`` says what the model was given ('mmWave 724x256, voice 48000 Hz
+    2.00 s') and ``notes`` where that differs from its training recordings.
     """
     chirp: int
     label: str | None = None
     confidence: float | None = None
     problem: str | None = None
     percent: float | None = None
+    inputs: str | None = None
+    notes: tuple = ()
 
 
 @dataclass
@@ -481,6 +485,8 @@ class ChirpResult:
     text: str = ""
     vote_text: str = ""
     percent: float | None = None
+    inputs: str = ""  # what the model was given, e.g. 'mmWave 724x256, thermal 640x480'
+    input_notes: tuple = ()  # where that differs from the model's training recordings
 
 
 class InferenceEngine:
@@ -601,7 +607,8 @@ class InferenceEngine:
                 outcomes = self.outcomes
             try:
                 result = self._process(job)
-                outcomes.append(ChirpOutcome(job.global_index, result.label, result.confidence, percent=result.percent))
+                outcomes.append(ChirpOutcome(job.global_index, result.label, result.confidence, percent=result.percent,
+                                             inputs=result.inputs, notes=result.input_notes))
             except Exception as error:  # Worker boundary.
                 outcomes.append(ChirpOutcome(job.global_index, problem=str(error)))
                 self.post_ui(self.on_error, f"Chirp {job.global_index}: {error}")
@@ -638,6 +645,9 @@ class InferenceEngine:
                 raise RuntimeError("mmWave frame was not written in time")
             paths["mmwave"] = mmwave
 
+        # Every model reads its own inputs. Refuse a chirp whose files this model
+        # cannot use, and keep what it was given for the logs.
+        check = predictor.check_inputs(paths)
         started = time.perf_counter()
         prediction = predictor.predict_paths(paths)
         elapsed_ms = (time.perf_counter() - started) * 1000.0
@@ -653,6 +663,7 @@ class InferenceEngine:
             consistency=consistency, count=aggregator.count, elapsed_ms=elapsed_ms,
             text=prediction.text, vote_text=vote.text,
             percent=prediction.percent if regression else None,
+            inputs=check.describe(), input_notes=check.notes,
         )
 
 def format_battery_level(label):
