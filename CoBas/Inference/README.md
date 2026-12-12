@@ -570,7 +570,11 @@ were downloaded on 2026-12-10 from the Drive folder "Regressional Learning"
 and placed in the ratio folders under `models`, beside the classifiers. All 16
 load with `torch.load(..., weights_only=True)`, say `"task": "regression"` and
 have one output neuron. They were trained on the "CoBas Mini Portable 11
-Batteries 4 Positions" dataset of 2026-12-09, which is the dataset on the Pi.
+Batteries 4 Positions" dataset of 2026-12-09, which was the dataset on the Pi
+at the time. Since 2026-12-11 the Pi holds the "CoBas Mini Portable 11
+Batteries Indoor Lab 6 Positions" recording instead, and the 4-position
+dataset is on Google Drive only. The figures below were measured on
+2026-12-10 with the 4-position dataset.
 
 Each model read 11 files of that dataset, one chirp per battery level (level
 number `i` of 0 to 10 takes position `(i mod 4) + 1`, chirp `3 + 2i`), through
