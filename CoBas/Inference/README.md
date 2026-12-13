@@ -17,24 +17,29 @@ regression model gives the level as a number such as 57.3 % (see
 
 Place checkpoints under `CoBas/Inference/models/<ratio folder>/<name>.pth`,
 mirroring the Drive layout (for example
-`models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_Run_20261210T053056_256531Z.pth`).
+`models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_Run_20261212T032706_559391Z.pth`).
 The ratio folder is what tells the Thermal-Voice family its fusion weights; the
 other families carry their weights inside the checkpoint. Every model is a
 PyTorch checkpoint: `.pth`, or `.pt` under the same name. No other format is
 loaded.
 
-Since 2026-12-10 the installed models are the 16 regression checkpoints of that
-day, under the names the notebooks gave them (`<notebook name>_Run_<time>.pth`).
-The 16 classifier checkpoints of October (`CoBas_..._model.pth`, the ones the
-dated sections below were measured with) were removed from the device the same
-day. A classifier still loads if its file is put back in its ratio folder.
+Since 2026-12-13 the installed models are the 16 regression checkpoints of
+2026-12-12, under the names the notebooks gave them
+(`<notebook name>_Run_<time>.pth`); see
+[Checkpoints of the six-position recordings](#checkpoints-of-the-six-position-recordings-2026-12-13).
+They replaced the 16 regression checkpoints of 2026-12-10, which the sections
+dated 2026-12-10 below were measured with and which are now on Google Drive
+only. The 16 classifier checkpoints of October (`CoBas_..._model.pth`, the ones
+the older dated sections were measured with) were removed from the device on
+2026-12-10. A classifier still loads if its file is put back in its ratio
+folder.
 
 ## Command line
 
 Run from `CoBas/Inference`:
 
 ```bash
-.venv/bin/python -m cobas_inference inspect --model "models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_Run_20261210T053056_256531Z.pth"
+.venv/bin/python -m cobas_inference inspect --model "models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_Run_20261212T032706_559391Z.pth"
 ```
 
 ```bash
@@ -86,7 +91,7 @@ classifies every file with its own model and reports the misses.
 from cobas_inference import Predictor
 from cobas_inference.session import discover_session
 
-predictor = Predictor.from_model("models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_Run_20261210T053056_256531Z.pth")
+predictor = Predictor.from_model("models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_Run_20261212T032706_559391Z.pth")
 combined = predictor.new_aggregator()   # a vote for a classifier, the mean for a regression model
 for chirp in discover_session("Captures/100_Percent_Battery/Session_..."):
     prediction = predictor.predict_triplet(chirp)   # needs the modalities the model uses
@@ -198,8 +203,9 @@ It takes one battery of known level through every model with no further taps:
 
 **Models.** One model runs for every model type and fusion ratio: its newest
 regression checkpoint, or its classifier where there is none
-(`AutomatedInference.automated_models`). The device holds the 16 regression
-models of 2026-12-10, so those are the 16 that run.
+(`AutomatedInference.automated_models`). The device holds 16 regression
+models (those of 2026-12-10 until 2026-12-13, those of 2026-12-12 since), so
+those are the 16 that run.
 
 **Inputs.** Every model reads its own inputs: one, two or all three of the
 mmWave frame, the thermal frame and the voice recording. Before a model reads a
@@ -565,6 +571,10 @@ above.
 
 ### Trained checkpoints (2026-12-10)
 
+These 16 checkpoints were replaced on 2026-12-13 (see
+[Checkpoints of the six-position recordings](#checkpoints-of-the-six-position-recordings-2026-12-13)).
+This section and the two after it are the record of them.
+
 The 16 trained regression checkpoints (one per classifier, 684 MB together)
 were downloaded on 2026-12-10 from the Drive folder "Regressional Learning"
 and placed in the ratio folders under `models`, beside the classifiers. All 16
@@ -858,6 +868,89 @@ and `.csv`) are in the Drive folder "Real-Time Unseen Battery Level
 Inference", with three tables made from them: `real_time_table_by_model.csv`,
 `real_time_table_by_battery_level.csv` and
 `real_time_table_model_by_battery_level.csv`. They are not kept on the Pi.
+
+### Checkpoints of the six-position recordings (2026-12-13)
+
+On 2026-12-13 the 16 regression checkpoints of 2026-12-10 were replaced by 16
+new ones, one for each model and ratio (684 MB together). The notebooks in the
+Drive folder "Regression-Based Learning - Indoor Lab 6 Positions" trained them
+on 2026-12-12 between 03:06 and 06:54 UTC (the time in each file name) on the
+"CoBas Mini Portable 11 Batteries Indoor Lab 6 Positions" recordings of
+2026-12-11: three sessions of every battery level, six positions per session
+and 20 chirps per position. Positions 1 to 4 are the training split (2,640
+chirps), position 5 is the validation split (660) and position 6 is the test
+split (660), so the test chirps come from a position no model was trained on.
+
+The files were downloaded from the Drive folder `Models/CoBas Mini Portable 11
+Batteries Indoor Lab 6 Positions Model/Regressional Learning` into the ratio
+folders under `models`. The 16 checkpoints of 2026-12-10 were deleted from the
+Pi; they remain in their own "Regressional Learning" folder on Drive. No code
+was changed: the notebooks kept their names, so `specs.REGRESSION_RUN_NAMES`
+resolves the new files. All 16 load with `torch.load(..., weights_only=True)`,
+say `"task": "regression"` and have one output neuron. The ten checkpoints
+that store a dataset path (every fusion with mmWave) name this dataset.
+
+"Validation error" is the mean absolute error the notebook stored in the
+checkpoint (`best_val_mae`, on position 5). The two "Notebook test" columns
+were worked out from each notebook's `test_predictions.csv` in the Drive
+folder `Results/CoBas Mini Portable 11 Batteries Indoor Lab 6 Positions/Regressional Learning`:
+they are the notebooks' own estimates in Colab for the 660 test chirps, not a
+run on the Pi. The last column was measured on the Pi on 2026-12-13: every
+model estimated 33 test chirps (chirp 10 of position 6, for every battery level
+and session) through `Predictor.predict_paths` on one core, and the column
+gives the largest difference from the notebook's estimate for the same chirp.
+Errors and differences are in percentage points.
+
+| Models sub-folder | Model | Run (UTC) | Validation error | Notebook test: nearest level right, of 660 | Notebook test: mean error | Pi against notebook: largest difference, 33 chirps |
+|---|---|---|---|---|---|---|
+| Standalone | mmWave | 03:06 | 11.42 | 63 (9.5 %) | 16.33 | 0.0003 |
+| Standalone | Thermal | 03:07 | 6.46 | 252 (38.2 %) | 9.18 | 0.0006 |
+| Standalone | Voice | 03:15 | 11.93 | 264 (40.0 %) | 10.60 | 0.0000 |
+| 1 - 1 Fusions | mmWave + Thermal | 04:36 | 6.91 | 261 (39.5 %) | 9.15 | 0.0002 |
+| 1 - 1 Fusions | mmWave + Voice | 04:20 | 9.10 | 229 (34.7 %) | 10.80 | 0.0025 |
+| 1 - 1 Fusions | Thermal + Voice | 03:30 | 4.75 | 322 (48.8 %) | 8.51 | 0.0171 |
+| 1 - 2 Fusions | mmWave + Thermal | 06:52 | 5.71 | 274 (41.5 %) | 7.82 | 0.0002 |
+| 1 - 2 Fusions | mmWave + Voice | 06:33 | 9.18 | 221 (33.5 %) | 11.33 | 0.0006 |
+| 1 - 2 Fusions | Thermal + Voice | 06:53 | 4.36 | 343 (52.0 %) | 7.90 | 0.0467 |
+| 2 - 1 Fusions | mmWave + Thermal | 06:08 | 9.19 | 151 (22.9 %) | 11.68 | 0.0002 |
+| 2 - 1 Fusions | mmWave + Voice | 05:52 | 8.52 | 197 (29.8 %) | 9.72 | 0.0027 |
+| 2 - 1 Fusions | Thermal + Voice | 06:17 | 4.53 | 324 (49.1 %) | 9.02 | 0.0079 |
+| 1 - 1 - 1 Fusions | mmWave + Thermal + Voice | 03:27 | 5.52 | 282 (42.7 %) | 8.21 | 0.0007 |
+| 1 - 1 - 2 Fusions | mmWave + Thermal + Voice | 05:28 | 5.41 | 268 (40.6 %) | 7.22 | 0.0032 |
+| 1 - 2 - 1 Fusions | mmWave + Thermal + Voice | 05:15 | 4.51 | 322 (48.8 %) | 7.11 | 0.0529 |
+| 2 - 1 - 1 Fusions | mmWave + Thermal + Voice | 04:51 | 6.97 | 236 (35.8 %) | 9.56 | 0.0021 |
+| | **All 16 models** | | | **4,009 of 10,560 (38.0 %)** | **9.63** | **0.0529** |
+
+All 528 estimates made on the Pi are within 0.053 points of the notebooks'
+estimates for the same chirps, so the app prepares the inputs the way the
+notebooks did and runs these models as they were trained. On those 33 chirps
+per model, 210 of the 528 estimates had the true level as their nearest level
+(39.8 %). The full test split of 660 chirps per model was not run on the Pi.
+
+These figures are not the same kind of test as the
+[test split of 2026-12-10](#test-split-2026-12-10) (1,362 of 1,848 right,
+73.7 %): that split held out chirps of the positions the models were trained
+on, and this one holds out a whole position. The order of the models is
+different too. The mmWave standalone, the best model of the earlier test split
+(99.2 %), is at chance here (9.5 %; one level in eleven is 9.1 %), and the
+three Thermal + Voice ratios are the best (48.8 % to 52.0 %).
+
+The real app was run on the touch panel (portrait) on 2026-12-13:
+
+- At start the three-modal 1 - 1 - 1 model of the new run was pre-selected.
+  The model picker listed the 16 new models on 4 pages and no others, each
+  with the local time of its run (for example "run of 2026-12-11 22:27").
+- A one-chirp live estimate on the radar, thermal camera, speaker and
+  microphone took 5.6 s and showed "Battery Level: 56.6%". The level of the
+  battery in front of the sensors was not recorded, so this shows that live
+  estimates work with the new model, not that the number is right.
+- Local File Inference pre-selects the new thermal model and Automated Real
+  World Inference takes the 16 new models. This was checked by calling their
+  selection functions (`default_file_model`, `automated_models`), not on the
+  panel.
+
+Not measured yet with these checkpoints: the full test split on the Pi, and
+real-time runs on batteries of known level.
 
 ## Inference report
 

@@ -234,10 +234,13 @@ How it works, for whoever maintains the Pi:
 
 ## Models
 
-The app runs 16 ResNet-18 regression checkpoints, trained on 2026-12-10 on the
-recordings of 2026-12-09. Each gives the battery level as a number such as
-57.3 %. There is one for each model and ratio below, and the app starts on the
-three-modal 1 - 1 - 1 model.
+The app runs 16 ResNet-18 regression checkpoints, trained on 2026-12-12 on the
+recordings of 2026-12-11 (three sessions, six positions for every battery
+level). Each gives the battery level as a number such as 57.3 %. There is one
+for each model and ratio below, and the app starts on the three-modal
+1 - 1 - 1 model. They were installed on 2026-12-13 in place of the 16
+regression checkpoints of 2026-12-10, which were trained on the four-position
+recordings of 2026-12-09 and are now on Google Drive only.
 
 | Model | What it reads | Ratios |
 |---|---|---|
@@ -256,7 +259,25 @@ They were removed from the device that day, so the model lists show the 16
 regression models only. The app and the inference package still load a
 classifier if its file is put back.
 
-On 2026-12-10 all 16 regression models read the test split their training notebooks held out,
+**The installed checkpoints (2026-12-12).** Their notebooks train on positions
+1 to 4, choose the best epoch on position 5 and test on position 6, which the
+models never saw: 660 chirps per model. In the notebooks' own test, 4,009 of
+the 10,560 estimates had the true battery level as their nearest level
+(38.0 %), with a mean error of 9.6 percentage points. The three Thermal +
+Voice ratios did best (48.8 % to 52.0 % right) and the mmWave standalone
+worst (9.5 %, where one level in eleven is 9.1 %). On 2026-12-13 the Pi
+estimated 33 of those test chirps with each model, and all 528 estimates were
+within 0.06 points of the notebooks' own, so the app runs the models as they
+were trained. The full test split has not been run on the Pi, and these
+models have not been run in real time on batteries of known level. The table
+by model is in the
+[inference README](CoBas/Inference/README.md#checkpoints-of-the-six-position-recordings-2026-12-13).
+
+**The earlier checkpoints (2026-12-10).** The figures in the rest of this
+section were measured with the 16 regression checkpoints of 2026-12-10, before
+they were replaced, and are kept as a record of them.
+
+On 2026-12-10 those 16 regression models read the test split their training notebooks held out,
 10 % of the dataset (110 or 118 chirps per model). For 1,362 of the 1,848
 estimates the nearest battery level was the true one (73.7 %); that is what
 "right" means here. The eleven models that use mmWave got
@@ -297,10 +318,12 @@ recordings made on one day (2026-10-21), and the report tests them on files
 from those same recordings. On recordings from a different day, tested on
 2026-11-07, they were at chance (about 9 %); the figures are in the
 [inference README](CoBas/Inference/README.md#phase-1-results-2026-11-07-raspberry-pi-5).
-The regression models did the same: good on the test split of their own
-recordings, at chance on a new session the next day. The app and its pipeline
-work; the models need more recording sessions before their readings can be
-trusted outside the recordings they were trained on.
+The regression models of 2026-12-10 did the same: good on the test split of
+their own recordings, at chance on a new session the next day. The app and its
+pipeline work; the models need more recording sessions before their readings
+can be trusted outside the recordings they were trained on. The checkpoints of
+2026-12-12 are the first trained on three sessions and tested on a position
+they never saw; how they read a new session has not been measured yet.
 
 ## Inference report
 
