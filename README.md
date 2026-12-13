@@ -261,17 +261,20 @@ classifier if its file is put back.
 
 **The installed checkpoints (2026-12-12).** Their notebooks train on positions
 1 to 4, choose the best epoch on position 5 and test on position 6, which the
-models never saw: 660 chirps per model. In the notebooks' own test, 4,009 of
-the 10,560 estimates had the true battery level as their nearest level
-(38.0 %), with a mean error of 9.6 percentage points. The three Thermal +
-Voice ratios did best (48.8 % to 52.0 % right) and the mmWave standalone
-worst (9.5 %, where one level in eleven is 9.1 %). On 2026-12-13 the Pi
-estimated 33 of those test chirps with each model, and all 528 estimates were
-within 0.06 points of the notebooks' own, so the app runs the models as they
-were trained. The full test split has not been run on the Pi, and these
-models have not been run in real time on batteries of known level. The table
-by model is in the
-[inference README](CoBas/Inference/README.md#checkpoints-of-the-six-position-recordings-2026-12-13).
+models never saw: 660 chirps per model. On 2026-12-13 all 16 read that test
+split on the Pi. For 4,008 of the 10,560 estimates the nearest battery level
+was the true one (38.0 %), with a mean error of 9.6 percentage points. The
+three Thermal + Voice ratios did best (48.8 % to 52.0 % right) and the mmWave
+standalone worst (9.5 %, where one level in eleven is 9.1 %). The three
+recording sessions differ: 52.1 % of the chirps of session 1 were right,
+40.1 % of session 2 and 21.7 % of session 3. The Pi gives the figures the
+notebooks got in Colab: 15 of the 16 counts are equal (one model reads 321
+right against 322), all 16 mean errors agree to 0.001, and no estimate differs
+from the notebook's own by more than 0.13 points. The test position is new to
+the models, but it comes from the same three sessions as the training chirps,
+so this is not a test on a new day, and these models have not been run in real
+time on batteries of known level. The tables are in the
+[inference README](CoBas/Inference/README.md#test-split-of-the-six-position-recordings-2026-12-13).
 
 **The earlier checkpoints (2026-12-10).** The figures in the rest of this
 section were measured with the 16 regression checkpoints of 2026-12-10, before

@@ -925,7 +925,9 @@ All 528 estimates made on the Pi are within 0.053 points of the notebooks'
 estimates for the same chirps, so the app prepares the inputs the way the
 notebooks did and runs these models as they were trained. On those 33 chirps
 per model, 210 of the 528 estimates had the true level as their nearest level
-(39.8 %). The full test split of 660 chirps per model was not run on the Pi.
+(39.8 %). The full test split of 660 chirps per model was run on the Pi later
+the same day; see
+[Test split of the six-position recordings](#test-split-of-the-six-position-recordings-2026-12-13).
 
 These figures are not the same kind of test as the
 [test split of 2026-12-10](#test-split-2026-12-10) (1,362 of 1,848 right,
@@ -949,8 +951,98 @@ The real app was run on the touch panel (portrait) on 2026-12-13:
   selection functions (`default_file_model`, `automated_models`), not on the
   panel.
 
-Not measured yet with these checkpoints: the full test split on the Pi, and
-real-time runs on batteries of known level.
+Not measured yet with these checkpoints: real-time runs on batteries of known
+level.
+
+### Test split of the six-position recordings (2026-12-13)
+
+On 2026-12-13, from 13:05 to 13:45, all 16 checkpoints of 2026-12-12 read
+their notebooks' test split on the Raspberry Pi: position 6 of every battery
+level and session, 11 levels × 3 sessions × 20 chirps = 660 chirps per model
+and 10,560 estimates in all. No model was trained on position 6, and it was
+not used to choose a best epoch. Every model read the same 660 chirps through
+`Predictor.predict_paths` on one core (Python 3.13.5, PyTorch 2.15.0, 39.8
+minutes, 3.8 of them paused to let the Pi cool). One chirp took 0.16 to 0.21 s,
+and 0.57 s for the mmWave standalone.
+
+A chirp is right when the battery level nearest to the estimate is the true
+level, which is the notebooks' accuracy. Errors are in percentage points.
+
+| Models sub-folder | Model | Chirps | Right | Accuracy | Mean error | RMSE | Largest error |
+|---|---|---|---|---|---|---|---|
+| Standalone | mmWave | 660 | 63 | 9.55 % | 16.329 | 18.785 | 44.43 |
+| Standalone | Thermal | 660 | 252 | 38.18 % | 9.180 | 12.870 | 57.34 |
+| Standalone | Voice | 660 | 264 | 40.00 % | 10.599 | 15.420 | 58.20 |
+| 1 - 1 Fusions | mmWave + Thermal | 660 | 261 | 39.55 % | 9.153 | 12.109 | 32.03 |
+| 1 - 1 Fusions | mmWave + Voice | 660 | 229 | 34.70 % | 10.796 | 14.828 | 42.02 |
+| 1 - 1 Fusions | Thermal + Voice | 660 | 322 | 48.79 % | 8.509 | 15.244 | 79.74 |
+| 1 - 2 Fusions | mmWave + Thermal | 660 | 274 | 41.52 % | 7.816 | 10.192 | 31.39 |
+| 1 - 2 Fusions | mmWave + Voice | 660 | 221 | 33.48 % | 11.333 | 16.013 | 50.99 |
+| 1 - 2 Fusions | Thermal + Voice | 660 | 343 | 51.97 % | 7.902 | 13.648 | 75.09 |
+| 2 - 1 Fusions | mmWave + Thermal | 660 | 151 | 22.88 % | 11.683 | 14.303 | 35.89 |
+| 2 - 1 Fusions | mmWave + Voice | 660 | 197 | 29.85 % | 9.720 | 13.659 | 49.13 |
+| 2 - 1 Fusions | Thermal + Voice | 660 | 324 | 49.09 % | 9.021 | 15.465 | 77.13 |
+| 1 - 1 - 1 Fusions | mmWave + Thermal + Voice | 660 | 282 | 42.73 % | 8.211 | 11.323 | 46.40 |
+| 1 - 1 - 2 Fusions | mmWave + Thermal + Voice | 660 | 268 | 40.61 % | 7.222 | 9.230 | 32.57 |
+| 1 - 2 - 1 Fusions | mmWave + Thermal + Voice | 660 | 321 | 48.64 % | 7.107 | 10.013 | 39.92 |
+| 2 - 1 - 1 Fusions | mmWave + Thermal + Voice | 660 | 236 | 35.76 % | 9.562 | 12.918 | 44.71 |
+| | **All 16 models** | **10,560** | **4,008** | **38.0 %** | **9.63** | **13.72** | |
+
+The eleven models that use mmWave got 2,503 of 7,260 chirps right (34.5 %,
+mean error 9.90); the five that do not got 1,505 of 3,300 (45.6 %, mean error
+9.04). That is the reverse of the
+[test split of 2026-12-10](#test-split-2026-12-10), where the mmWave models got
+90.8 % and the others 33.3 %; that split held out chirps of positions the
+models were trained on.
+
+The Pi gives the test results the notebooks got in Colab for the same
+checkpoints (each run's `test_predictions.csv`). The count of right chirps is
+equal for 15 models; the 1 - 2 - 1 three-modal model reads 321 here against
+322 in Colab. All 16 mean errors agree to 0.001. Chirp by chirp, the largest
+difference between an estimate here and the notebook's estimate is 0.126
+points; 1 of the 10,560 estimates differs by more than 0.1 and 278 by more
+than 0.01, and the nearest level differs for 2. The app therefore prepares
+every input the way the notebooks did.
+
+The three recording sessions do not come out alike:
+
+| Session | Right, all 16 models | Accuracy | Mean error |
+|---|---|---|---|
+| 1 | 1,833 of 3,520 | 52.1 % | 5.87 |
+| 2 | 1,411 of 3,520 | 40.1 % | 8.62 |
+| 3 | 764 of 3,520 | 21.7 % | 14.41 |
+
+By battery level, all 16 models together (960 estimates per level):
+
+| Battery level | Right | Accuracy | Mean error | Mean estimate |
+|---|---|---|---|---|
+| 0 % | 375 | 39.06 % | 8.17 | 8.2 |
+| 10 % | 308 | 32.08 % | 12.12 | 21.2 |
+| 20 % | 432 | 45.00 % | 6.61 | 20.2 |
+| 30 % | 277 | 28.85 % | 9.90 | 37.4 |
+| 40 % | 397 | 41.35 % | 7.16 | 39.6 |
+| 50 % | 246 | 25.62 % | 8.52 | 43.1 |
+| 60 % | 448 | 46.67 % | 7.44 | 54.4 |
+| 70 % | 359 | 37.40 % | 12.15 | 61.0 |
+| 80 % | 295 | 30.73 % | 10.66 | 70.0 |
+| 90 % | 337 | 35.10 % | 12.45 | 77.9 |
+| 100 % | 534 | 55.62 % | 10.79 | 89.2 |
+
+The mean estimate rises with the battery level, from 8.2 at 0 % to 89.2 at
+100 %; only 10 % and 20 % are the wrong way round (21.2 and 20.2).
+
+What these figures do not show: position 6 is new to the models, but its
+chirps were recorded in the same three sessions on 2026-12-11 as the training
+chirps. They measure how a model reads a position it has not seen in sessions
+it has seen, not how it does on a new recording day.
+
+The summary, the tables by model and battery level and all 10,560 estimates,
+each with the notebook's estimate for the same chirp, are in the Drive folder
+`Results/CoBas Mini Portable 11 Batteries Indoor Lab 6 Positions/Regressional Learning/In-App Inference Results/Local Test Dataset Inference`,
+as `test_split_results_20261213_130507.txt`,
+`test_split_predictions_20261213_130507.csv`, `test_split_table_by_model.csv`,
+`test_split_table_by_battery_level.csv` and
+`test_split_table_model_by_battery_level.csv`.
 
 ## Inference report
 
