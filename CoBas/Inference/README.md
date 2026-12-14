@@ -1097,28 +1097,30 @@ Models, highest accuracy first, with the chirps right in each session and the
 accuracy on the
 [test split](#test-split-of-the-six-position-recordings-2026-12-13) beside it:
 
-| Rank | Models sub-folder | Model | Hot, of 110 | Room, of 110 | Cold, of 110 | Right of 330 | Accuracy | Mean error | Lowest–highest average reading | Slope | Test split accuracy |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 2 - 1 - 1 Fusions | mmWave + Thermal + Voice | 15 | 22 | 19 | 56 | 17.0 % | 31.58 | 28.3–48.4 % | −0.10 | 35.8 % |
-| 2 | 1 - 1 - 1 Fusions | mmWave + Thermal + Voice | 19 | 22 | 15 | 56 | 17.0 % | 33.70 | 23.3–54.1 % | −0.17 | 42.7 % |
-| 3 | 1 - 1 Fusions | Thermal + Voice | 29 | 15 | 5 | 49 | 14.8 % | 27.75 | 48.2–63.1 % | 0.07 | 48.8 % |
-| 4 | Standalone | Thermal | 21 | 12 | 14 | 47 | 14.2 % | 26.10 | 45.4–62.9 % | 0.12 | 38.2 % |
-| 5 | 2 - 1 Fusions | mmWave + Thermal | 9 | 26 | 9 | 44 | 13.3 % | 30.55 | 37.8–54.3 % | −0.06 | 22.9 % |
-| 6 | 1 - 1 Fusions | mmWave + Voice | 7 | 24 | 13 | 44 | 13.3 % | 37.76 | 21.2–65.9 % | −0.28 | 34.7 % |
-| 7 | 1 - 2 Fusions | mmWave + Thermal | 10 | 21 | 9 | 40 | 12.1 % | 29.89 | 33.0–51.6 % | −0.03 | 41.5 % |
-| 8 | Standalone | Voice | 20 | 11 | 8 | 39 | 11.8 % | 29.59 | 56.3–69.2 % | −0.01 | 40.0 % |
-| 9 | 1 - 1 - 2 Fusions | mmWave + Thermal + Voice | 10 | 16 | 13 | 39 | 11.8 % | 35.16 | 24.8–55.0 % | −0.18 | 40.6 % |
-| 10 | 2 - 1 Fusions | mmWave + Voice | 10 | 22 | 4 | 36 | 10.9 % | 36.23 | 24.7–57.0 % | −0.22 | 29.8 % |
-| 11 | 1 - 2 - 1 Fusions | mmWave + Thermal + Voice | 13 | 14 | 6 | 33 | 10.0 % | 33.42 | 26.0–54.6 % | −0.14 | 48.6 % |
-| 12 | 2 - 1 Fusions | Thermal + Voice | 17 | 12 | 2 | 31 | 9.4 % | 26.71 | 46.3–65.9 % | 0.12 | 49.1 % |
-| 13 | 1 - 1 Fusions | mmWave + Thermal | 11 | 10 | 10 | 31 | 9.4 % | 29.89 | 39.1–56.0 % | −0.04 | 39.5 % |
-| 14 | 1 - 2 Fusions | Thermal + Voice | 4 | 15 | 11 | 30 | 9.1 % | 27.37 | 50.5–65.7 % | 0.08 | 52.0 % |
-| 15 | 1 - 2 Fusions | mmWave + Voice | 1 | 14 | 11 | 26 | 7.9 % | 38.16 | 19.1–63.0 % | −0.27 | 33.5 % |
-| 16 | Standalone | mmWave | 1 | 8 | 10 | 19 | 5.8 % | 28.80 | 39.8–53.4 % | 0.00 | 9.5 % |
-| | | **All 16 models** | **197** | **264** | **159** | **620 of 5,280** | **11.7 %** | **31.42** | | −0.07 | 38.0 % |
+| Model | Hot, of 110 | Room, of 110 | Cold, of 110 | Right of 330 | Accuracy | Mean error | Lowest–highest average reading | Slope | Test split accuracy |
+|---|---|---|---|---|---|---|---|---|---|
+| Three-modal 2 - 1 - 1 | 15 | 22 | 19 | 56 | 17.0 % | 31.58 | 28.3–48.4 % | −0.10 | 35.8 % |
+| Three-modal 1 - 1 - 1 | 19 | 22 | 15 | 56 | 17.0 % | 33.70 | 23.3–54.1 % | −0.17 | 42.7 % |
+| Thermal + Voice 1 - 1 | 29 | 15 | 5 | 49 | 14.8 % | 27.75 | 48.2–63.1 % | 0.07 | 48.8 % |
+| Thermal | 21 | 12 | 14 | 47 | 14.2 % | 26.10 | 45.4–62.9 % | 0.12 | 38.2 % |
+| mmWave + Thermal 2 - 1 | 9 | 26 | 9 | 44 | 13.3 % | 30.55 | 37.8–54.3 % | −0.06 | 22.9 % |
+| mmWave + Voice 1 - 1 | 7 | 24 | 13 | 44 | 13.3 % | 37.76 | 21.2–65.9 % | −0.28 | 34.7 % |
+| mmWave + Thermal 1 - 2 | 10 | 21 | 9 | 40 | 12.1 % | 29.89 | 33.0–51.6 % | −0.03 | 41.5 % |
+| Voice | 20 | 11 | 8 | 39 | 11.8 % | 29.59 | 56.3–69.2 % | −0.01 | 40.0 % |
+| Three-modal 1 - 1 - 2 | 10 | 16 | 13 | 39 | 11.8 % | 35.16 | 24.8–55.0 % | −0.18 | 40.6 % |
+| mmWave + Voice 2 - 1 | 10 | 22 | 4 | 36 | 10.9 % | 36.23 | 24.7–57.0 % | −0.22 | 29.8 % |
+| Three-modal 1 - 2 - 1 | 13 | 14 | 6 | 33 | 10.0 % | 33.42 | 26.0–54.6 % | −0.14 | 48.6 % |
+| Thermal + Voice 2 - 1 | 17 | 12 | 2 | 31 | 9.4 % | 26.71 | 46.3–65.9 % | 0.12 | 49.1 % |
+| mmWave + Thermal 1 - 1 | 11 | 10 | 10 | 31 | 9.4 % | 29.89 | 39.1–56.0 % | −0.04 | 39.5 % |
+| Thermal + Voice 1 - 2 | 4 | 15 | 11 | 30 | 9.1 % | 27.37 | 50.5–65.7 % | 0.08 | 52.0 % |
+| mmWave + Voice 1 - 2 | 1 | 14 | 11 | 26 | 7.9 % | 38.16 | 19.1–63.0 % | −0.27 | 33.5 % |
+| mmWave | 1 | 8 | 10 | 19 | 5.8 % | 28.80 | 39.8–53.4 % | 0.00 | 9.5 % |
+| **All 16 models** | **197** | **264** | **159** | **620 of 5,280** | **11.7 %** | **31.42** | | −0.07 | 38.0 % |
 
-Models with the same number right are ordered by the lower mean error.
-"Average reading" is the mean of a model's thirty estimates for one battery
+The ratio after a model's name is its models sub-folder (2 - 1 is the folder
+`2 - 1 Fusions`), and "Three-modal" is mmWave + Thermal + Voice. Models with
+the same number right are ordered by the lower mean error. "Average reading"
+is the mean of a model's thirty estimates for one battery
 level, ten in each session; the column gives the lowest and the highest of its
 eleven averages. A model that followed the level would run from about 0 % to
 about 100 %. Session by session, the slopes of the 16 models run from −0.27 to
