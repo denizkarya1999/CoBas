@@ -306,8 +306,12 @@ same model on the same battery level reads differently from one session to the
 next, by 24 points in the median. Each temperature was run once, so the
 figures cannot tell the temperature from the session. Against the real-time
 run of 2026-12-10 below, accuracy is still at chance (10.7 % then) and the
-mean error is larger (25.6 points then). The tables by session, model and
-battery level are in the
+mean error is larger (25.6 points then). The operator states that the run of
+2026-12-10 was made at room temperature. Against session 2 alone, 1,760 chirps
+in each, the installed checkpoints got 264 chirps right where the earlier ones
+got 189 (15.0 % against 10.7 %), with a mean error of 29.65 points against
+25.64. The tables by session, model and battery level and this comparison are
+in the
 [inference README](CoBas/Inference/README.md#real-time-results-of-the-six-position-models-2026-12-13).
 
 **The earlier checkpoints (2026-12-10).** The figures in the rest of this

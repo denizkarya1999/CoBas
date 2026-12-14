@@ -1198,8 +1198,86 @@ slightly smaller. The four models whose readings still rise with the level are
 the ones without mmWave except the voice standalone (slopes 0.07 to 0.12). The
 order of the models does not carry over: the rank correlation between the 16
 accuracies of the two runs is 0.15. The two runs differ in more than the
-training dataset (retrained models, one pass against three, and a pass whose
-battery temperature was not noted), so the comparison does not show what the
+training dataset (retrained models, and one pass at room temperature against
+three passes at three temperatures), so the comparison does not show what the
+six-position recordings themselves changed.
+
+**Room temperature only.** The operator states that the run of 2026-12-10 was
+made with the batteries at room temperature; its logs record no temperature
+either. The like-for-like comparison is therefore with session 2 alone. Both
+runs have 1,760 chirps: 16 models, 11 batteries and 10 chirps per model.
+
+| | 2026-12-10, four-position models | 2026-12-13 session 2, six-position models |
+|---|---|---|
+| Chirps right | 189 of 1,760 (10.7 %) | 264 of 1,760 (15.0 %) |
+| Mean error | 25.64 | 29.65 |
+| RMSE | 30.44 | 37.59 |
+| Estimates between 30 % and 70 % | 86.6 % | 76.5 % |
+| Slope of the average reading, all 16 models | 0.13 | −0.07 |
+| Models whose average reading rises with the level | 14 of 16 | 4 of 16 |
+| Combinations of model and battery with a chirp right | 38 of 176 | 46 of 176 |
+
+The six-position models got 75 more chirps right, with a mean error about 4
+points larger. Always answering "50 %" gives a mean error of 27.3: the run of
+2026-12-10 was slightly better than that and session 2 is slightly worse. The
+ten chirps of a run agree, so the chirps come in blocks of ten; counted as
+combinations of model and battery with any chirp right, the gain is 46 against
+38 of 176.
+
+Model by model, highest count in session 2 first:
+
+| Models sub-folder | Model | Right of 110, 2026-12-10 | Session 2 | Mean error, 2026-12-10 | Session 2 |
+|---|---|---|---|---|---|
+| 2 - 1 Fusions | mmWave + Thermal | 17 (15.5 %) | 26 (23.6 %) | 24.80 | 26.51 |
+| 1 - 1 Fusions | mmWave + Voice | 12 (10.9 %) | 24 (21.8 %) | 26.96 | 30.75 |
+| 2 - 1 Fusions | mmWave + Voice | 24 (21.8 %) | 22 (20.0 %) | 24.54 | 27.06 |
+| 2 - 1 - 1 Fusions | mmWave + Thermal + Voice | 22 (20.0 %) | 22 (20.0 %) | 21.96 | 27.26 |
+| 1 - 1 - 1 Fusions | mmWave + Thermal + Voice | 9 (8.2 %) | 22 (20.0 %) | 23.85 | 31.24 |
+| 1 - 2 Fusions | mmWave + Thermal | 6 (5.5 %) | 21 (19.1 %) | 26.85 | 31.32 |
+| 1 - 1 - 2 Fusions | mmWave + Thermal + Voice | 7 (6.4 %) | 16 (14.5 %) | 24.36 | 33.49 |
+| 1 - 2 Fusions | Thermal + Voice | 13 (11.8 %) | 15 (13.6 %) | 26.72 | 31.13 |
+| 1 - 1 Fusions | Thermal + Voice | 14 (12.7 %) | 15 (13.6 %) | 25.10 | 31.32 |
+| 1 - 2 Fusions | mmWave + Voice | 16 (14.5 %) | 14 (12.7 %) | 25.60 | 30.31 |
+| 1 - 2 - 1 Fusions | mmWave + Thermal + Voice | 10 (9.1 %) | 14 (12.7 %) | 25.14 | 33.18 |
+| Standalone | Thermal | 5 (4.5 %) | 12 (10.9 %) | 25.40 | 26.82 |
+| 2 - 1 Fusions | Thermal + Voice | 17 (15.5 %) | 12 (10.9 %) | 23.11 | 26.97 |
+| Standalone | Voice | 8 (7.3 %) | 11 (10.0 %) | 31.63 | 30.78 |
+| 1 - 1 Fusions | mmWave + Thermal | 5 (4.5 %) | 10 (9.1 %) | 24.40 | 31.98 |
+| Standalone | mmWave | 4 (3.6 %) | 8 (7.3 %) | 29.82 | 24.26 |
+| | **All 16 models** | **189 of 1,760 (10.7 %)** | **264 of 1,760 (15.0 %)** | **25.64** | **29.65** |
+
+12 models have more chirps right in session 2, 3 have fewer and 1 the same.
+The mean error is larger for 14 of the 16; only the voice and mmWave
+standalones improved. The eleven models with mmWave went from 132 of 1,210
+right (10.9 %) to 199 (16.4 %), and the five without it from 57 of 550 (10.4 %)
+to 65 (11.8 %). The order of the models carries over in part: the rank
+correlation between the 16 counts of the two runs is 0.56.
+
+By battery level, all 16 models together:
+
+| Battery | Right of 160, 2026-12-10 | Session 2 | Average reading, 2026-12-10 | Session 2 | Mean error, 2026-12-10 | Session 2 |
+|---|---|---|---|---|---|---|
+| 0 % | 4 | 0 | 36.5 % | 52.9 % | 36.47 | 52.95 |
+| 10 % | 0 | 6 | 51.4 % | 41.7 % | 41.37 | 31.75 |
+| 20 % | 0 | 0 | 48.5 % | 54.8 % | 28.50 | 34.82 |
+| 30 % | 4 | 53 | 54.5 % | 39.4 % | 24.61 | 15.22 |
+| 40 % | 63 | 7 | 32.0 % | 57.3 % | 10.60 | 17.33 |
+| 50 % | 42 | 82 | 56.7 % | 52.6 % | 10.10 | 7.04 |
+| 60 % | 48 | 64 | 54.6 % | 62.9 % | 8.64 | 6.29 |
+| 70 % | 24 | 52 | 54.4 % | 62.7 % | 16.64 | 7.48 |
+| 80 % | 4 | 0 | 60.9 % | 33.4 % | 19.16 | 46.61 |
+| 90 % | 0 | 0 | 49.9 % | 44.6 % | 40.15 | 45.36 |
+| 100 % | 0 | 0 | 54.2 % | 38.7 % | 45.80 | 61.28 |
+| **All** | **189** | **264** | 50.3 % | 49.2 % | **25.64** | **29.65** |
+
+In both runs the right answers are in the middle: 181 of the 189 of 2026-12-10
+and 258 of the 264 of session 2 are at 30 % to 70 %, and neither run has one at
+20 %, 90 % or 100 %. The six-position models spread their estimates wider, so
+they land on a mid-range battery more often and read the ends worse: the 80 %
+battery reads 33.4 % on average (60.9 % on 2026-12-10) and the 100 % battery
+38.7 % (54.2 %). The slight rise of the average reading with the level that the
+run of 2026-12-10 showed is gone. The two runs use different checkpoints and
+were made on different days, so this comparison still does not show what the
 six-position recordings themselves changed.
 
 The sensor inputs of these runs were not kept: Inference Mode deletes them
@@ -1215,7 +1293,13 @@ are five tables made from them (`real_time_table_by_session.csv`,
 `real_time_table_model_by_battery_level.csv`) and two figures of the estimate
 against the true level: `real_time_predicted_vs_true.png`, one panel per
 session, and `real_time_predicted_vs_true_by_model.png`, one panel per model.
-They are not kept on the Pi.
+Three more tables hold the comparison of session 2 with the run of 2026-12-10:
+`real_time_comparison_room_temperature_overall.csv`,
+`real_time_comparison_room_temperature_by_model.csv` and
+`real_time_comparison_room_temperature_by_battery_level.csv`, with the same
+comparison as bar charts in
+`real_time_comparison_room_temperature_bar_charts.png`. They are not kept on
+the Pi.
 
 ## Inference report
 
