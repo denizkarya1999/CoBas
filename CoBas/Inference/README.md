@@ -951,8 +951,8 @@ The real app was run on the touch panel (portrait) on 2026-12-13:
   selection functions (`default_file_model`, `automated_models`), not on the
   panel.
 
-Not measured yet with these checkpoints: real-time runs on batteries of known
-level.
+Real-time runs on batteries of known level were made later the same day; see
+[Real-time results of the six-position models](#real-time-results-of-the-six-position-models-2026-12-13).
 
 ### Test split of the six-position recordings (2026-12-13)
 
@@ -1043,6 +1043,179 @@ as `test_split_results_20261213_130507.txt`,
 `test_split_predictions_20261213_130507.csv`, `test_split_table_by_model.csv`,
 `test_split_table_by_battery_level.csv` and
 `test_split_table_model_by_battery_level.csv`.
+
+### Real-time results of the six-position models (2026-12-13)
+
+On 2026-12-13, between 14:02 and 19:04, the eleven batteries (0 % to 100 %)
+were each run through
+[Automated Real World Inference](#automated-real-world-inference-2026-12-10)
+three times with the 16 checkpoints of 2026-12-12, 10 chirps per model:
+16 models × 10 chirps × 11 batteries × 3 passes = 5,280 chirps. This was two
+days after the training recordings were made, on the same device. None of
+these chirps existed when the models were trained.
+
+The operator named the three passes by the temperature of the batteries: hot
+in the first, room temperature in the second and cold in the third. The logs
+record no temperature, so the names rest on the operator's word. "Session"
+below means one of these passes over the eleven batteries, not one of the
+three recording sessions of 2026-12-11 that the models were trained on.
+
+- All 5,280 chirps were estimated, and every chirp passed the input check with
+  no note: each model was given exactly its own inputs at the trained sizes.
+  Each battery took 5 min 55 s to 6 min 3 s.
+- In every session the batteries were run from 100 % down to 0 %. Three runs
+  that the operator stopped within 30 seconds (100 % at 14:01 and at 17:21,
+  70 % at 18:10) are left out.
+- A chirp is right when the battery level nearest to its estimate is the
+  battery's level. Errors are in percentage points.
+
+**Result: the models do not follow the battery level at any of the three
+temperatures.** 620 of the 5,280 chirps were right (11.7 %), where one level in
+eleven is 9.1 %. The mean error was 31.4 points; answering "50 %" for every
+chirp would give 27.3. 75.0 % of all estimates lie between 30 % and 70 %,
+whichever battery was measured.
+
+| Session | Batteries | Runs started | Chirps | Right | Accuracy | Mean error | Estimates between 30 % and 70 % | Slope |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Hot | 14:02 to 15:18 | 1,760 | 197 | 11.2 % | 28.08 | 73.0 % | 0.11 |
+| 2 | Room temperature | 15:51 to 17:03 | 1,760 | 264 | 15.0 % | 29.65 | 76.5 % | −0.07 |
+| 3 | Cold | 17:42 to 18:57 | 1,760 | 159 | 9.0 % | 36.51 | 75.6 % | −0.25 |
+| | **All three** | | **5,280** | **620** | **11.7 %** | **31.42** | 75.0 % | −0.07 |
+
+"Slope" is the slope of a line fitted through the eleven average readings, one
+per battery level; a model that followed the level would give 1. In the cold
+session the readings run the wrong way: the 0 % battery reads 62.5 % on average
+and the 100 % battery 42.0 %.
+
+Models, highest accuracy first, with the chirps right in each session and the
+accuracy on the
+[test split](#test-split-of-the-six-position-recordings-2026-12-13) beside it:
+
+| Rank | Models sub-folder | Model | Hot, of 110 | Room, of 110 | Cold, of 110 | Right of 330 | Accuracy | Mean error | Lowest–highest average reading | Slope | Test split accuracy |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 2 - 1 - 1 Fusions | mmWave + Thermal + Voice | 15 | 22 | 19 | 56 | 17.0 % | 31.58 | 28.3–48.4 % | −0.10 | 35.8 % |
+| 2 | 1 - 1 - 1 Fusions | mmWave + Thermal + Voice | 19 | 22 | 15 | 56 | 17.0 % | 33.70 | 23.3–54.1 % | −0.17 | 42.7 % |
+| 3 | 1 - 1 Fusions | Thermal + Voice | 29 | 15 | 5 | 49 | 14.8 % | 27.75 | 48.2–63.1 % | 0.07 | 48.8 % |
+| 4 | Standalone | Thermal | 21 | 12 | 14 | 47 | 14.2 % | 26.10 | 45.4–62.9 % | 0.12 | 38.2 % |
+| 5 | 2 - 1 Fusions | mmWave + Thermal | 9 | 26 | 9 | 44 | 13.3 % | 30.55 | 37.8–54.3 % | −0.06 | 22.9 % |
+| 6 | 1 - 1 Fusions | mmWave + Voice | 7 | 24 | 13 | 44 | 13.3 % | 37.76 | 21.2–65.9 % | −0.28 | 34.7 % |
+| 7 | 1 - 2 Fusions | mmWave + Thermal | 10 | 21 | 9 | 40 | 12.1 % | 29.89 | 33.0–51.6 % | −0.03 | 41.5 % |
+| 8 | Standalone | Voice | 20 | 11 | 8 | 39 | 11.8 % | 29.59 | 56.3–69.2 % | −0.01 | 40.0 % |
+| 9 | 1 - 1 - 2 Fusions | mmWave + Thermal + Voice | 10 | 16 | 13 | 39 | 11.8 % | 35.16 | 24.8–55.0 % | −0.18 | 40.6 % |
+| 10 | 2 - 1 Fusions | mmWave + Voice | 10 | 22 | 4 | 36 | 10.9 % | 36.23 | 24.7–57.0 % | −0.22 | 29.8 % |
+| 11 | 1 - 2 - 1 Fusions | mmWave + Thermal + Voice | 13 | 14 | 6 | 33 | 10.0 % | 33.42 | 26.0–54.6 % | −0.14 | 48.6 % |
+| 12 | 2 - 1 Fusions | Thermal + Voice | 17 | 12 | 2 | 31 | 9.4 % | 26.71 | 46.3–65.9 % | 0.12 | 49.1 % |
+| 13 | 1 - 1 Fusions | mmWave + Thermal | 11 | 10 | 10 | 31 | 9.4 % | 29.89 | 39.1–56.0 % | −0.04 | 39.5 % |
+| 14 | 1 - 2 Fusions | Thermal + Voice | 4 | 15 | 11 | 30 | 9.1 % | 27.37 | 50.5–65.7 % | 0.08 | 52.0 % |
+| 15 | 1 - 2 Fusions | mmWave + Voice | 1 | 14 | 11 | 26 | 7.9 % | 38.16 | 19.1–63.0 % | −0.27 | 33.5 % |
+| 16 | Standalone | mmWave | 1 | 8 | 10 | 19 | 5.8 % | 28.80 | 39.8–53.4 % | 0.00 | 9.5 % |
+| | | **All 16 models** | **197** | **264** | **159** | **620 of 5,280** | **11.7 %** | **31.42** | | −0.07 | 38.0 % |
+
+Models with the same number right are ordered by the lower mean error.
+"Average reading" is the mean of a model's thirty estimates for one battery
+level, ten in each session; the column gives the lowest and the highest of its
+eleven averages. A model that followed the level would run from about 0 % to
+about 100 %. Session by session, the slopes of the 16 models run from −0.27 to
+0.39 in the hot session, from −0.26 to 0.16 at room temperature and from −0.48
+to −0.02 in the cold one.
+
+The models do not keep their order from one session to the next. Thermal +
+Voice 1 - 1 is the best model of the hot session (29 of 110, 26.4 %) and has 5
+right in the cold one; mmWave + Thermal 2 - 1 is the best at room temperature
+(26 of 110, 23.6 %) and has 9 in each of the other two. The ten chirps of a run
+agree, so one battery read right or wrong moves a model's count by about ten:
+differences of that size between two cells of the table are not reliable.
+
+The five models without mmWave (thermal, voice and the three Thermal + Voice
+ratios) against the eleven with it:
+
+| Session | Five models without mmWave | Eleven models with mmWave |
+|---|---|---|
+| 1, hot | 91 of 550 (16.5 %) | 106 of 1,210 (8.8 %) |
+| 2, room temperature | 65 of 550 (11.8 %) | 199 of 1,210 (16.4 %) |
+| 3, cold | 40 of 550 (7.3 %) | 119 of 1,210 (9.8 %) |
+| All three | 196 of 1,650 (11.9 %) | 424 of 3,630 (11.7 %) |
+
+By battery level, all 16 models together:
+
+| Battery | Average reading, hot | Room temperature | Cold | All three | Lowest–highest model average | Right of 480 | Mean error |
+|---|---|---|---|---|---|---|---|
+| 0 % | 34.3 % | 52.9 % | 62.5 % | 49.9 % | 40.8–65.1 % | 0 | 49.91 |
+| 10 % | 43.2 % | 41.7 % | 60.3 % | 48.4 % | 38.5–62.2 % | 6 | 38.42 |
+| 20 % | 41.8 % | 54.8 % | 62.6 % | 53.1 % | 45.8–65.9 % | 33 | 33.20 |
+| 30 % | 33.0 % | 39.4 % | 47.2 % | 39.8 % | 25.6–62.8 % | 175 | 13.56 |
+| 40 % | 44.7 % | 57.3 % | 56.5 % | 52.8 % | 45.7–65.5 % | 84 | 13.92 |
+| 50 % | 36.3 % | 52.6 % | 51.5 % | 46.8 % | 35.3–60.7 % | 156 | 9.61 |
+| 60 % | 30.7 % | 62.9 % | 35.8 % | 43.2 % | 29.5–64.7 % | 94 | 21.10 |
+| 70 % | 34.0 % | 62.7 % | 37.7 % | 44.8 % | 29.4–69.2 % | 72 | 25.39 |
+| 80 % | 41.8 % | 33.4 % | 37.4 % | 37.5 % | 19.1–62.3 % | 0 | 42.45 |
+| 90 % | 46.4 % | 44.6 % | 46.7 % | 45.9 % | 24.7–65.8 % | 0 | 44.09 |
+| 100 % | 57.5 % | 38.7 % | 42.0 % | 46.1 % | 26.7–65.9 % | 0 | 53.93 |
+| **All** | 40.4 % | 49.2 % | 49.1 % | 46.2 % | | **620 of 5,280** | **31.42** |
+
+581 of the 620 right answers are at 30 % to 70 %, where a mid-range reading
+happens to be the battery's level. No chirp was right at 0 %, 80 %, 90 % or
+100 % in any session. In 420 of the 528 combinations of model, battery and
+session no chirp was right; 24 had all ten right, all of them between 20 % and
+70 %.
+
+What the runs show:
+
+- **Not the app.** Every chirp was estimated from the inputs its model was
+  trained on, and on the test split the same Pi gives the notebooks' own
+  figures (above).
+- **Not noise.** The ten chirps of one model on one battery in one session
+  agree with one another: their standard deviation has a median of 1.9 points.
+- **The session moves a reading more than the battery does.** The same model
+  on the same battery level reads differently in the three sessions: its three
+  session averages differ by a median of 24.0 points, and by up to 59.0.
+- **Three recording sessions were not enough.** These models were trained on
+  three sessions and got 38.0 % right on a position they had not seen. On a new
+  day they are at chance, as the models of 2026-12-10 were.
+
+Each temperature was run once, so these figures cannot tell the effect of the
+temperature from the effect of a different session.
+
+Compared with the
+[real-time run of 2026-12-10](#real-time-results-on-unseen-data-2026-12-10),
+which used the 16 models trained on the four-position recordings:
+
+| | Models of 2026-12-10 (four positions) | Models of 2026-12-12 (six positions) |
+|---|---|---|
+| Test split, all 16 models | 1,362 of 1,848 right (73.7 %) | 4,008 of 10,560 right (38.0 %) |
+| Real-time chirps | 1,760, one pass | 5,280, three passes |
+| Real-time chirps right | 189 (10.7 %) | 620 (11.7 %) |
+| Real-time mean error | 25.64 | 31.42 |
+| Estimates between 30 % and 70 % | 86.6 % | 75.0 % |
+| Slope of the average reading, all 16 models | 0.13 | −0.07 |
+| Models whose average reading rises with the level | 14 of 16 | 4 of 16 |
+| Best model | mmWave + Voice 2 - 1, 21.8 % | Three-modal 2 - 1 - 1 and 1 - 1 - 1, 17.0 % |
+| mmWave standalone | 3.6 % | 5.8 % |
+
+Accuracy is at chance in both runs. The mean error is larger now for 14 of the
+16 models, and larger than the 27.3 of a constant "50 %"; on 2026-12-10 it was
+slightly smaller. The four models whose readings still rise with the level are
+the ones without mmWave except the voice standalone (slopes 0.07 to 0.12). The
+order of the models does not carry over: the rank correlation between the 16
+accuracies of the two runs is 0.15. The two runs differ in more than the
+training dataset (retrained models, one pass against three, and a pass whose
+battery temperature was not noted), so the comparison does not show what the
+six-position recordings themselves changed.
+
+The sensor inputs of these runs were not kept: Inference Mode deletes them
+after every estimate. The 33 reports and per-chirp tables
+(`automated_inference_<level>_Percent_20261213_<time>.txt` and `.csv`) are in
+the Drive folder
+`Results/CoBas Mini Portable 11 Batteries Indoor Lab 6 Positions/Regressional Learning/In-App Inference Results/Real-Time Inference`,
+in one folder per session (`Session 1 - Hot Temperature`,
+`Session 2 - Room Temperature`, `Session 3 - Cold Temperature`). Beside them
+are five tables made from them (`real_time_table_by_session.csv`,
+`real_time_table_by_model.csv`, `real_time_table_model_by_session.csv`,
+`real_time_table_by_battery_level.csv` and
+`real_time_table_model_by_battery_level.csv`) and two figures of the estimate
+against the true level: `real_time_predicted_vs_true.png`, one panel per
+session, and `real_time_predicted_vs_true_by_model.png`, one panel per model.
+They are not kept on the Pi.
 
 ## Inference report
 

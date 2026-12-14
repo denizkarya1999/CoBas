@@ -272,9 +272,43 @@ notebooks got in Colab: 15 of the 16 counts are equal (one model reads 321
 right against 322), all 16 mean errors agree to 0.001, and no estimate differs
 from the notebook's own by more than 0.13 points. The test position is new to
 the models, but it comes from the same three sessions as the training chirps,
-so this is not a test on a new day, and these models have not been run in real
-time on batteries of known level. The tables are in the
+so this is not a test on a new day; the real-time runs below are. The tables
+are in the
 [inference README](CoBas/Inference/README.md#test-split-of-the-six-position-recordings-2026-12-13).
+
+**Real-time results of the installed checkpoints (2026-12-13).** The same day,
+two days after the training recordings, the eleven batteries were each run
+through Automated Real World Inference three times with 10 chirps per model:
+5,280 chirps that did not exist when the models were trained. The operator
+named the three passes by the temperature of the batteries (hot, room
+temperature and cold); the logs record no temperature. The models did not
+follow the battery level in any of them. 620 chirps were right (11.7 %, where
+one level in eleven is 9.1 %), and the mean error was 31.4 points, against
+27.3 for answering "50 %" every time. 75.0 % of all estimates lie between
+30 % and 70 % whichever battery was measured.
+
+| | Test split (unseen position) | Real time (new day) |
+|---|---|---|
+| Chirps right, all 16 models | 4,008 of 10,560 (38.0 %) | 620 of 5,280 (11.7 %) |
+| Mean error, all 16 models | 9.6 points | 31.4 points |
+| Best model | Thermal + Voice 1 - 2, 52.0 % | Three-modal 2 - 1 - 1 and 1 - 1 - 1, 17.0 % |
+| mmWave standalone | 9.5 % | 5.8 % |
+| Lowest model | mmWave standalone, 9.5 % | mmWave standalone, 5.8 % |
+
+| Session | Batteries | Chirps right | Mean error |
+|---|---|---|---|
+| 1 | Hot | 197 of 1,760 (11.2 %) | 28.08 points |
+| 2 | Room temperature | 264 of 1,760 (15.0 %) | 29.65 points |
+| 3 | Cold | 159 of 1,760 (9.0 %) | 36.51 points |
+
+The ten chirps of one model on one battery agree with one another, but the
+same model on the same battery level reads differently from one session to the
+next, by 24 points in the median. Each temperature was run once, so the
+figures cannot tell the temperature from the session. Against the real-time
+run of 2026-12-10 below, accuracy is still at chance (10.7 % then) and the
+mean error is larger (25.6 points then). The tables by session, model and
+battery level are in the
+[inference README](CoBas/Inference/README.md#real-time-results-of-the-six-position-models-2026-12-13).
 
 **The earlier checkpoints (2026-12-10).** The figures in the rest of this
 section were measured with the 16 regression checkpoints of 2026-12-10, before
@@ -326,7 +360,8 @@ their own recordings, at chance on a new session the next day. The app and its
 pipeline work; the models need more recording sessions before their readings
 can be trusted outside the recordings they were trained on. The checkpoints of
 2026-12-12 are the first trained on three sessions and tested on a position
-they never saw; how they read a new session has not been measured yet.
+they never saw. They got 38.0 % right on that position, and on a new day,
+2026-12-13, they were at chance too (11.7 %).
 
 ## Inference report
 
