@@ -1087,6 +1087,12 @@ per battery level; a model that followed the level would give 1. In the cold
 session the readings run the wrong way: the 0 % battery reads 62.5 % on average
 and the 100 % battery 42.0 %.
 
+![Estimate against true battery level in the three sessions](../Screenshots/Results/real_time_predicted_vs_true.png)
+
+Every chirp of the three sessions against the level of its battery, with the
+mean estimate at each level in blue. A model that followed the battery would
+lie on the grey line.
+
 Models, highest accuracy first, with the chirps right in each session and the
 accuracy on the
 [test split](#test-split-of-the-six-position-recordings-2026-12-13) beside it:
@@ -1125,6 +1131,11 @@ right in the cold one; mmWave + Thermal 2 - 1 is the best at room temperature
 (26 of 110, 23.6 %) and has 9 in each of the other two. The ten chirps of a run
 agree, so one battery read right or wrong moves a model's count by about ten:
 differences of that size between two cells of the table are not reliable.
+
+![Mean estimate against true battery level for each model, one line per session](../Screenshots/Results/real_time_predicted_vs_true_by_model.png)
+
+One panel per model and one line per session. Each point is the mean of the
+ten chirps the model gave for one battery in that session.
 
 The five models without mmWave (thermal, voice and the three Thermal + Voice
 ratios) against the eleven with it:
@@ -1224,6 +1235,11 @@ ten chirps of a run agree, so the chirps come in blocks of ten; counted as
 combinations of model and battery with any chirp right, the gain is 46 against
 38 of 176.
 
+![Bar charts of the run of 2026-12-10 against session 2, by model and by battery level](../Screenshots/Results/real_time_comparison_room_temperature_bar_charts.png)
+
+The run of 2026-12-10 in grey and session 2 in green: chirps right and mean
+error, by model and by battery level. The tables below hold the same figures.
+
 Model by model, highest count in session 2 first:
 
 | Models sub-folder | Model | Right of 110, 2026-12-10 | Session 2 | Mean error, 2026-12-10 | Session 2 |
@@ -1298,8 +1314,9 @@ Three more tables hold the comparison of session 2 with the run of 2026-12-10:
 `real_time_comparison_room_temperature_by_model.csv` and
 `real_time_comparison_room_temperature_by_battery_level.csv`, with the same
 comparison as bar charts in
-`real_time_comparison_room_temperature_bar_charts.png`. They are not kept on
-the Pi.
+`real_time_comparison_room_temperature_bar_charts.png`. The logs and tables
+are not kept on the Pi. The three figures are also in this repository, in
+`CoBas/Screenshots/Results`.
 
 ## Inference report
 

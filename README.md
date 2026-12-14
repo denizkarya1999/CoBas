@@ -301,6 +301,12 @@ one level in eleven is 9.1 %), and the mean error was 31.4 points, against
 | 2 | Room temperature | 264 of 1,760 (15.0 %) | 29.65 points |
 | 3 | Cold | 159 of 1,760 (9.0 %) | 36.51 points |
 
+![Estimate against true battery level in the three sessions](CoBas/Screenshots/Results/real_time_predicted_vs_true.png)
+
+Every chirp of the three sessions against the level of its battery, with the
+mean estimate at each level in blue. A model that followed the battery would
+lie on the grey line.
+
 The ten chirps of one model on one battery agree with one another, but the
 same model on the same battery level reads differently from one session to the
 next, by 24 points in the median. Each temperature was run once, so the
@@ -312,7 +318,14 @@ in each, the installed checkpoints got 264 chirps right where the earlier ones
 got 189 (15.0 % against 10.7 %), with a mean error of 29.65 points against
 25.64. The tables by session, model and battery level and this comparison are
 in the
-[inference README](CoBas/Inference/README.md#real-time-results-of-the-six-position-models-2026-12-13).
+[inference README](CoBas/Inference/README.md#real-time-results-of-the-six-position-models-2026-12-13),
+with a third figure that shows every model on its own.
+
+![Bar charts of the run of 2026-12-10 against session 2, by model and by battery level](CoBas/Screenshots/Results/real_time_comparison_room_temperature_bar_charts.png)
+
+The two runs at room temperature: the run of 2026-12-10 in grey and session 2
+of 2026-12-13 in green, with chirps right and mean error by model and by
+battery level.
 
 **The earlier checkpoints (2026-12-10).** The figures in the rest of this
 section were measured with the 16 regression checkpoints of 2026-12-10, before
@@ -570,7 +583,7 @@ The same report is kept on its own in
 |---|---|
 | `CoBas/CoBas Battery Reader V1.0 App` | the touchscreen app: capture, live inference and Local File Inference |
 | `CoBas/Inference` | the `cobas_inference` package and command line, its [README](CoBas/Inference/README.md) and the inference report |
-| `CoBas/Screenshots` | screenshots of the app taken on the Pi |
+| `CoBas/Screenshots` | screenshots of the app taken on the Pi; `Results` holds the figures of the real-time results |
 | `CoBas/Machine Learning` | the training notebooks |
 | `CoBas/mmWave` | radar configuration, raw I/Q logging and range-angle processing |
 | `CoBas/Hardware` | the standalone thermal camera scripts, the MLX90642 driver with its I2C-header and MCP2221A transports, the Arduino Nano ESP32 sketch, and the udev rules for both USB paths |
