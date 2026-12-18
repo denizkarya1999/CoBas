@@ -12,6 +12,13 @@ the thermal frame and the voice recording). The inference engine checks each
 chirp's files against the model that is about to read them
 (``cobas_inference.preprocess.check_inputs``); what the model was given is
 written beside its estimates.
+
+The logs carry latencies. A model run's latency is the time from the start of
+its sensor run to its estimate, that is, until its last chirp was estimated.
+A battery's log gives it for every model and averages it over the battery's
+model runs. From the moment the option is turned on until it goes off again is
+one session: when it ends, a session log averages the latency over all its
+model runs and lists the batteries.
 """
 
 from __future__ import annotations
@@ -24,7 +31,8 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import ttk
 
-from InferenceMode import FAMILY_LABELS, GROUND_TRUTH_LEVELS, MATCH_LOGS_FOLDER, discover_models, level_of
+from InferenceMode import (FAMILY_LABELS, GROUND_TRUTH_LEVELS, MATCH_LOGS_FOLDER, discover_models, level_of,
+                           mean_inference_ms, run_latency)
 from Style import is_portrait, px
 from TouchUI import NumberControl, TouchDialog, dialogs
 
@@ -57,6 +65,16 @@ def automated_models(choices):
 
 def estimated_minutes(model_count, chirps):
     return max(1, round(model_count * (chirps * SECONDS_PER_CHIRP + SECONDS_AROUND_A_MODEL) / 60.0))
+
+
+def mean(values):
+    """The mean of the values that are there; None when there is none."""
+    values = [value for value in values if value is not None]
+    return sum(values) / len(values) if values else None
+
+
+def seconds_text(value):
+    return "-" if value is None else f"{value:.1f} s"
 
 
 # --------------------------------------------------------------------------- #
@@ -152,6 +170,11 @@ class ModelRun:
     def estimated(self):
         return [outcome for outcome in self.outcomes if outcome.label is not None]
 
+    @property
+    def latency(self):
+        """Seconds from the start of this model's sensor run to its estimate; None when no chirp was estimated."""
+        return run_latency(self.outcomes)
+
 
 def outcome_value(outcome):
     """A chirp's estimate as a number: a regression model's percent, or the level a classifier named."""
@@ -196,6 +219,21 @@ class AutomatedLog:
     def total_right(self):
         return sum(self.right(run) for run in self.runs)
 
+    @property
+    def latencies(self):
+        """The latency of every model run that gave an estimate, in seconds."""
+        return [run.latency for run in self.runs if run.latency is not None]
+
+    @property
+    def average_latency(self):
+        """The battery's average latency per model run; None when no model gave an estimate."""
+        return mean(self.latencies)
+
+    @property
+    def stem(self):
+        """The name of this battery's log files, without the extension."""
+        return f"automated_inference_{self.level}_Percent_{self.started_at:%Y%m%d_%H%M%S}"
+
     def summary(self):
         """One line for the screen."""
         text = f"{self.estimated} of {self.requested} chirps estimated, {self.total_right} right for {self.level}%"
@@ -229,21 +267,24 @@ class AutomatedLog:
             f"Chirps right: {self.total_right} of {self.estimated}{share}",
             f"Outcome: {'ended early: ' + self.end_reason if self.end_reason else 'every model ran'}",
             f"Duration: {seconds // 60} min {seconds % 60} s",
+            f"Average latency per model run: {seconds_text(self.average_latency)} ({len(self.latencies)} model runs)",
             "",
             "Every model got its own chirps. A regression model's chirp is right when the battery level nearest",
             f"to its estimate is {self.level}%; a classifier's when it names {self.level}%. Errors are in percentage",
             "points. Estimate is the mean of a regression model's chirps, or a classifier's vote.",
+            "Latency is the time from the start of a model's sensor run to its estimate, that is, until its last",
+            "chirp was estimated. A chirp's latency counts from the start of the same sensor run.",
             "",
-            f"{'Models folder':<19}{'Model':<26}{'Kind':<12}{'Chirps':>7}{'Right':>7}{'Estimate':>10}{'Mean error':>12}{'Largest':>9}",
+            f"{'Models folder':<19}{'Model':<26}{'Kind':<12}{'Chirps':>7}{'Right':>7}{'Estimate':>10}{'Mean error':>12}{'Largest':>9}{'Latency':>10}",
         ]
         for run in self.runs:
             errors = self.errors(run)
-            mean = f"{sum(errors) / len(errors):.1f}" if errors else "-"
+            mean_error = f"{sum(errors) / len(errors):.1f}" if errors else "-"
             largest = f"{max(errors):.1f}" if errors else "-"
             done = f"{len(run.estimated)}/{self.chirps_per_model}"
             lines.append(
                 f"{run.choice.path.parent.name:<19}{self.model_name(run):<26}{run.kind:<12}{done:>7}{self.right(run):>7}"
-                f"{run.final_text or '-':>10}{mean:>12}{largest:>9}"
+                f"{run.final_text or '-':>10}{mean_error:>12}{largest:>9}{seconds_text(run.latency):>10}"
             )
         for number, run in enumerate(self.runs, start=1):
             given, notes = self.inputs_of(run)
@@ -255,6 +296,10 @@ class AutomatedLog:
                 f"Inputs received: {'; '.join(given) if given else 'none'}",
             ]
             lines += [f"Note: {note}" for note in notes]
+            if run.latency is not None:
+                own = mean_inference_ms(run.outcomes)
+                lines.append(f"Latency: {seconds_text(run.latency)} from the start of the sensor run to the estimate"
+                             + (f" (the model's own time: {own:.0f} ms per chirp)" if own is not None else ""))
             if run.problem:
                 lines.append(f"Problem: {run.problem}")
             if run.attempts > 1:
@@ -262,11 +307,11 @@ class AutomatedLog:
             if not run.outcomes:
                 continue
             regression = any(outcome.percent is not None for outcome in run.outcomes)
-            header = (f"{'Chirp':<7}{'Estimate':<10}{'Nearest':<9}{'Error':<7}Right" if regression
-                      else f"{'Chirp':<7}{'Estimate':<10}{'Confidence':<12}{'Error':<7}Right")
+            header = (f"{'Chirp':<7}{'Estimate':<10}{'Nearest':<9}{'Error':<7}{'Right':<7}Latency" if regression
+                      else f"{'Chirp':<7}{'Estimate':<10}{'Confidence':<12}{'Error':<7}{'Right':<7}Latency")
             lines.append(header)
             for outcome in sorted(run.outcomes, key=lambda outcome: outcome.chirp):
-                right = "yes" if self.is_right(outcome) else "no"
+                right = f"{'yes' if self.is_right(outcome) else 'no':<7}{seconds_text(outcome.latency)}"
                 if outcome.label is None:
                     lines.append(f"{outcome.chirp:<7}no estimate: {outcome.problem}")
                     continue
@@ -282,7 +327,8 @@ class AutomatedLog:
     # -- table -----------------------------------------------------------------
 
     COLUMNS = ("date", "battery_level", "models_folder", "model", "kind", "checkpoint", "chirp", "estimate_percent",
-               "nearest_level", "error", "right", "confidence", "inputs", "notes", "problem")
+               "nearest_level", "error", "right", "confidence", "inputs", "notes", "problem",
+               "latency_seconds", "inference_ms", "model_run_latency_seconds")
 
     def rows(self):
         """One row per chirp, for a spreadsheet."""
@@ -291,6 +337,7 @@ class AutomatedLog:
                 "date": f"{self.started_at:%Y-%m-%d %H:%M:%S}", "battery_level": self.level,
                 "models_folder": run.choice.path.parent.name, "model": self.model_name(run), "kind": run.kind,
                 "checkpoint": run.choice.path.name,
+                "model_run_latency_seconds": "" if run.latency is None else f"{run.latency:.3f}",
             }
             if not run.outcomes:
                 yield {**common, "problem": run.problem or "no chirp ran"}
@@ -305,16 +352,108 @@ class AutomatedLog:
                     "confidence": "" if outcome.confidence is None else f"{outcome.confidence:.4f}",
                     "inputs": outcome.inputs or "", "notes": "; ".join(outcome.notes),
                     "problem": outcome.problem or "",
+                    "latency_seconds": "" if outcome.latency is None else f"{outcome.latency:.3f}",
+                    "inference_ms": "" if outcome.inference_ms is None else f"{outcome.inference_ms:.1f}",
                 }
 
     def write(self, directory):
         """Save the report and the per-chirp table in ``directory``; returns the report's path."""
         directory = Path(directory)
         directory.mkdir(parents=True, exist_ok=True)
-        stem = f"automated_inference_{self.level}_Percent_{self.started_at:%Y%m%d_%H%M%S}"
-        report = directory / f"{stem}.txt"
+        report = directory / f"{self.stem}.txt"
         report.write_text(self.text(), encoding="utf-8")
-        with (directory / f"{stem}.csv").open("w", newline="", encoding="utf-8") as handle:
+        with (directory / f"{self.stem}.csv").open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=self.COLUMNS, restval="")
+            writer.writeheader()
+            writer.writerows(self.rows())
+        return report
+
+
+# --------------------------------------------------------------------------- #
+# The log of one session: every battery from turning the option on to turning it off
+# --------------------------------------------------------------------------- #
+
+@dataclass
+class SessionLog:
+    """The batteries of one automated session and the latency averaged over all their model runs."""
+    started_at: datetime
+    finished_at: datetime
+    batteries: list  # AutomatedLog, in the order they ran
+
+    COLUMNS = ("session_started", "battery_started", "battery_level", "chirps_per_model", "model_runs",
+               "model_runs_with_estimate", "chirps_estimated", "chirps_right", "average_latency_seconds",
+               "session_average_latency_seconds", "log")
+
+    @property
+    def latencies(self):
+        return [latency for battery in self.batteries for latency in battery.latencies]
+
+    @property
+    def average_latency(self):
+        """The session's average latency per model run; None when no model gave an estimate."""
+        return mean(self.latencies)
+
+    @property
+    def model_runs(self):
+        return sum(len(battery.runs) for battery in self.batteries)
+
+    @property
+    def stem(self):
+        return f"automated_inference_session_{self.started_at:%Y%m%d_%H%M%S}"
+
+    def summary(self):
+        """One line of a small panel."""
+        count = len(self.batteries)
+        return (f"Auto session: {count} {'battery' if count == 1 else 'batteries'}, "
+                f"latency {seconds_text(self.average_latency)}")
+
+    def text(self):
+        seconds = int((self.finished_at - self.started_at).total_seconds())
+        lines = [
+            "CoBas automated real world inference session",
+            f"Started: {self.started_at:%Y-%m-%d %H:%M:%S}",
+            f"Ended: {self.finished_at:%Y-%m-%d %H:%M:%S}",
+            f"Duration: {seconds // 60} min {seconds % 60} s",
+            f"Batteries: {len(self.batteries)}",
+            f"Model runs: {self.model_runs} ({len(self.latencies)} with an estimate)",
+            f"Average latency per model run, whole session: {seconds_text(self.average_latency)}",
+            "",
+            "A session runs from turning Automated Real World Inference on to turning it off. Latency is the time",
+            "from the start of a model's sensor run to its estimate, that is, until its last chirp was estimated.",
+            "A battery's average is over its model runs; the session's is over the model runs of all batteries.",
+            "",
+            f"{'Battery':<9}{'Started':<10}{'Chirps per model':>17}{'Model runs':>12}{'Chirps right':>16}{'Average latency':>17}  Log",
+        ]
+        for battery in self.batteries:
+            right = f"{battery.total_right} of {battery.estimated}"
+            lines.append(
+                f"{str(battery.level) + '%':<9}{battery.started_at:%H:%M:%S}  {battery.chirps_per_model:>17}"
+                f"{len(battery.runs):>12}{right:>16}{seconds_text(battery.average_latency):>17}  {battery.stem}.txt"
+            )
+        return "\n".join(lines) + "\n"
+
+    def rows(self):
+        """One row per battery, for a spreadsheet."""
+        average = self.average_latency
+        for battery in self.batteries:
+            yield {
+                "session_started": f"{self.started_at:%Y-%m-%d %H:%M:%S}",
+                "battery_started": f"{battery.started_at:%Y-%m-%d %H:%M:%S}", "battery_level": battery.level,
+                "chirps_per_model": battery.chirps_per_model, "model_runs": len(battery.runs),
+                "model_runs_with_estimate": len(battery.latencies), "chirps_estimated": battery.estimated,
+                "chirps_right": battery.total_right,
+                "average_latency_seconds": "" if battery.average_latency is None else f"{battery.average_latency:.3f}",
+                "session_average_latency_seconds": "" if average is None else f"{average:.3f}",
+                "log": f"{battery.stem}.txt",
+            }
+
+    def write(self, directory):
+        """Save the session's report and its table of batteries in ``directory``; returns the report's path."""
+        directory = Path(directory)
+        directory.mkdir(parents=True, exist_ok=True)
+        report = directory / f"{self.stem}.txt"
+        report.write_text(self.text(), encoding="utf-8")
+        with (directory / f"{self.stem}.csv").open("w", newline="", encoding="utf-8") as handle:
             writer = csv.DictWriter(handle, fieldnames=self.COLUMNS, restval="")
             writer.writeheader()
             writer.writerows(self.rows())
@@ -348,6 +487,8 @@ class AutomatedInference:
         self.attempt = 1
         self.session_began = 0.0
         self.log = None
+        self.session_started_at = None  # when the option was turned on
+        self.session_logs = []  # the logs of the batteries run since then
         self.saved_chirps = None
         self.saved_model = None
         self.chirps = DEFAULT_CHIRPS_PER_MODEL
@@ -384,6 +525,8 @@ class AutomatedInference:
                                 parent=app.root)
             return
         self.enabled = True
+        self.session_started_at = datetime.now().astimezone()
+        self.session_logs = []
         self.refresh_button()
         self.ask_and_start()
 
@@ -391,6 +534,22 @@ class AutomatedInference:
         self.enabled = False
         self.refresh_button()
         self.app.refresh_info_panel()
+        self.save_session()
+
+    def save_session(self, announce=True):
+        """The option went off: write the session's log when at least one battery ran. Returns its path or None."""
+        logs, self.session_logs = self.session_logs, []
+        if not logs:
+            return None
+        session = SessionLog(self.session_started_at or logs[0].started_at, datetime.now().astimezone(), logs)
+        try:
+            report = session.write(Path(self.app.base_dir) / MATCH_LOGS_FOLDER)
+        except OSError as error:
+            print(f"[WARNING] Automated inference session log could not be saved: {error}")
+            return None
+        if announce and not self.app.is_closing:
+            self.app.update_status(f"Status: {session.summary()}. Log saved.", "● IDLE")
+        return report
 
     # -- one battery -----------------------------------------------------------
 
@@ -548,6 +707,7 @@ class AutomatedInference:
         app.set_capture_options_state(True)
         app.track_button.configure(text=app.start_button_text(), style="Start.TButton", state="normal")
         if log.runs:
+            self.session_logs.append(log)  # for the session's log, written when the option goes off
             try:
                 log.write(Path(app.base_dir) / MATCH_LOGS_FOLDER)
                 saved, fine = f"Log saved in {MATCH_LOGS_FOLDER}", True
@@ -595,12 +755,14 @@ class AutomatedInference:
         if self.running and self.log is not None and self.log.runs:
             self.log.finished_at = datetime.now().astimezone()
             self.log.end_reason = "the app was closed"
+            self.session_logs.append(self.log)
             try:
                 self.log.write(Path(self.app.base_dir) / MATCH_LOGS_FOLDER)
             except OSError as error:
                 print(f"[WARNING] Automated inference log could not be saved: {error}")
         self.running = False
         self.generation += 1
+        self.save_session(announce=False)
 
     # -- what the app shows ------------------------------------------------------
 

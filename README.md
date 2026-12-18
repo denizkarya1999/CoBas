@@ -46,7 +46,9 @@ It asks how it will be used:
   in turn, writes the results to
   `Inference Logs/automated_inference_<level>_Percent_<date>_<time>.txt` and
   `.csv`, and asks whether to repeat with another battery. "No" turns the
-  option off. The
+  option off. The logs give the latency of every model run, from the start of
+  its sensor run to its estimate, and its average over the battery; when the
+  option goes off, a session log averages it over all the batteries. The
   [inference README](CoBas/Inference/README.md#automated-real-world-inference-2026-12-10)
   describes it.
 - **Local File Inference**, a tab in Inference mode, estimates the battery

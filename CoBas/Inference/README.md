@@ -151,7 +151,9 @@ app folder, where the session name is the capture folder's name
 (`Session_<date>_<time>_<id>`). A chirp matches when its own estimate equals
 the ground truth. The file gives the model, the ground truth, the chirps
 requested and estimated, how many matched, the combined estimate of all
-chirps, and one line per chirp:
+chirps, and one line per chirp. Since 2026-12-18 it also gives the latency of
+the session: the time from the start of the sensor run to the estimate, with
+the model's own time per chirp.
 
 ```
 CoBas inference matches
@@ -264,6 +266,42 @@ estimate, the nearest level, the error and whether it was right. A regression
 model's chirp is right when the battery level nearest to its estimate is the
 level that was entered; a classifier's when it names that level. "Estimate" is
 the mean of a regression model's chirps, or a classifier's vote.
+
+**Latency (2026-12-18).** The logs carry three latencies. Each counts from the
+start of a model's sensor run, the moment the app starts the radar and the
+thermal feed for that model, to the model's estimate.
+
+- **Per model run.** The time until the model's last chirp was estimated, which
+  is when its estimate is complete. It is the "Latency" column of the table.
+  Every model's block repeats it with the model's own share, the time it took
+  to prepare a chirp's files and run the network, and the lines of the chirps
+  give each chirp's latency from the same start.
+- **Per battery.** "Average latency per model run" at the head of the
+  battery's log is the mean over its model runs.
+- **Per session.** A session runs from turning the option on to turning it
+  off, over as many batteries as are repeated. When it ends the app writes
+  `automated_inference_session_<date>_<time>.txt` and a `.csv` of the same
+  name: the latency averaged over all model runs of the session, and one line
+  per battery with its own average and the name of its log. The status line
+  then reads, for example, "Auto session: 2 batteries, latency 5.2 s. Log
+  saved."
+
+```
+Average latency per model run: 3.3 s (16 model runs)
+
+Models folder      Model                     Kind         Chirps  Right  Estimate  Mean error  Largest   Latency
+1 - 1 - 1 Fusions  mmWave + Thermal + Voice  Regression      1/1      1     52.9%         2.9      2.9     5.0 s
+1 - 1 - 2 Fusions  mmWave + Thermal + Voice  Regression      1/1      0     62.5%        12.5     12.5     3.2 s
+```
+
+The battery's `.csv` has three more columns at its end: `latency_seconds` (the
+chirp's), `inference_ms` (the model's own time for the chirp) and
+`model_run_latency_seconds`. Measured on the device that day with one chirp
+per model: the 16 model runs took 3.0 to 3.3 s each from the start of the
+sensors to the estimate, except the first, which took 5.0 s because its first
+chirp also loads the audio libraries (1.8 s). The battery's average was 3.3 s,
+and the model's own time was 115 to 375 ms per chirp. With two chirps per
+model a run took 5.0 to 5.4 s.
 
 **Stopping.** While a run is going the footer button reads "Stop Automated".
 It ends the battery's run, not only the current model: the log is written with

@@ -311,6 +311,9 @@ class ChirpOutcome:
     ``percent``, its estimate as a number; a classifier gives ``confidence``.
     ``inputs`` says what the model was given ('mmWave 724x256, voice 48000 Hz
     2.00 s') and ``notes`` where that differs from its training recordings.
+    ``latency`` is the time from the start of the sensor run to this chirp's
+    estimate, in seconds; ``inference_ms`` is the model's own part of it
+    (preparing the chirp's files and running the network).
     """
     chirp: int
     label: str | None = None
@@ -319,6 +322,24 @@ class ChirpOutcome:
     percent: float | None = None
     inputs: str | None = None
     notes: tuple = ()
+    latency: float | None = None
+    inference_ms: float | None = None
+
+
+def run_latency(outcomes):
+    """Seconds from the start of a sensor run to the model's estimate; None when no chirp was estimated.
+
+    A run's estimate is complete when its last chirp has been estimated, so this
+    is the latency of the chirp that was estimated last.
+    """
+    times = [outcome.latency for outcome in outcomes if outcome.label is not None and outcome.latency is not None]
+    return max(times) if times else None
+
+
+def mean_inference_ms(outcomes):
+    """The model's own time per chirp, averaged over the chirps it estimated; None when there is none."""
+    times = [outcome.inference_ms for outcome in outcomes if outcome.label is not None and outcome.inference_ms is not None]
+    return sum(times) / len(times) if times else None
 
 
 @dataclass
@@ -375,6 +396,10 @@ class MatchLog:
             f"Chirps estimated: {estimated}",
             f"Chirps matching ground truth: {self.matched} of {total}{share}",
         ]
+        latency, own = run_latency(self.outcomes), mean_inference_ms(self.outcomes)
+        if latency is not None:
+            lines.append(f"Latency: {latency:.1f} s from the start of the sensor run to the estimate"
+                         + (f" (the model's own time: {own:.0f} ms per chirp)" if own is not None else ""))
         if regression:
             lines += [
                 f"Mean absolute error: {self.mean_error:.1f} percentage points",
@@ -505,6 +530,7 @@ class InferenceEngine:
         self.predictor = None
         self.aggregator = None
         self.outcomes = []  # one ChirpOutcome per chirp of the current session, for the match log
+        self.session_started = None  # time.monotonic() when the current session's sensor run began
         self.session_directory = None
         self._jobs = queue.Queue()
         self._lock = threading.Lock()
@@ -567,6 +593,8 @@ class InferenceEngine:
             # A classifier's chirps are combined by vote, a regression model's by their mean.
             self.aggregator = predictor.new_aggregator()
             self.outcomes = []
+            # The app calls this as it starts the sensors, so latencies count from here.
+            self.session_started = time.monotonic()
 
     def session_outcomes(self):
         """Every chirp of the session so far and the combined estimate (None before the first one).
@@ -609,10 +637,13 @@ class InferenceEngine:
                 break
             with self._lock:
                 outcomes = self.outcomes
+                session_started = self.session_started
             try:
                 result = self._process(job)
+                latency = None if session_started is None else time.monotonic() - session_started
                 outcomes.append(ChirpOutcome(job.global_index, result.label, result.confidence, percent=result.percent,
-                                             inputs=result.inputs, notes=result.input_notes))
+                                             inputs=result.inputs, notes=result.input_notes,
+                                             latency=latency, inference_ms=result.elapsed_ms))
             except Exception as error:  # Worker boundary.
                 outcomes.append(ChirpOutcome(job.global_index, problem=str(error)))
                 self.post_ui(self.on_error, f"Chirp {job.global_index}: {error}")
