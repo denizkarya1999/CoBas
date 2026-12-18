@@ -1,7 +1,7 @@
 """Find the touch display the app should fill, and turn it the way the operator wants.
 
 The touch display is an SPI or DSI panel beside an HDMI monitor. Its rotation
-is a CoBas setting (portrait unless changed in Settings), kept in
+is a CoBas setting (portrait, upside down, unless changed in Settings), kept in
 ~/.config/cobas/display.json and applied with wlr-randr as the output's
 transform. labwc turns touch input with the output it is mapped to, so the
 touch calibration the udev rule gives the digitiser is right in every rotation.
@@ -22,7 +22,7 @@ ROTATED_TRANSFORMS = {"90", "270", "flipped-90", "flipped-270"}
 TRANSFORMS = {0: "normal", 90: "90", 180: "180", 270: "270"}
 ROTATIONS = tuple(TRANSFORMS)
 ROTATION_NAMES = {0: "Landscape", 90: "Portrait", 180: "Landscape, upside down", 270: "Portrait, upside down"}
-DEFAULT_ROTATION = 90  # the panel stands upright unless the operator chooses otherwise
+DEFAULT_ROTATION = 270  # upright and upside down unless the operator chooses otherwise (90 until 2026-12-18)
 
 SETTINGS_FILE = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "cobas" / "display.json"
 

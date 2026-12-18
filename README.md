@@ -209,7 +209,9 @@ when an HDMI monitor is detected a little later than the panel at boot.
 
 The panel stands upright: the app starts it in portrait (320×480) and stacks
 the two sensor views, the capture controls and the thermal controls instead of
-placing them side by side, with About and Window on the System tab. **Settings
+placing them side by side, with About and Window on the System tab. Until a
+rotation is chosen it uses "Portrait, upside down" (the panel turned by 270
+degrees; the default since 2026-12-18, plain portrait before). **Settings
 → Screen** offers Landscape, Portrait and the two upside-down variants;
 applying one turns the panel and relaunches the app in the same mode (and, in
 Data Collection, for the same battery), laid out for the new shape. The choice
