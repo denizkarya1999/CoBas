@@ -14,7 +14,9 @@ from typing import Mapping, Sequence
 import numpy as np
 from PIL import Image
 
+from . import thermal
 from .specs import (
+    BATTERY_CROP,
     CHIRP_SECONDS,
     DIV255,
     FUSED_SIZE,
@@ -306,7 +308,26 @@ def modality_arrays(paths: Mapping[str, str | Path], spec: FusionSpec) -> list[n
     return arrays
 
 
-def fused_image(paths: Mapping[str, str | Path], spec: FusionSpec) -> np.ndarray:
+def battery_difference(
+    paths: Mapping[str, str | Path], spec: FusionSpec, session_average: np.ndarray | None
+) -> np.ndarray:
+    """Thermal battery-crop models: the frame's battery crop minus the session average, in °C."""
+    path = paths.get(THERMAL)
+    if path is None:
+        raise ValueError(f"Model {spec.family} needs a thermal input")
+    if spec.thermal_crop is None:
+        raise ValueError("Spec has no battery crop recipe")
+    if session_average is None:
+        raise ValueError("this thermal model needs the average of a session to compare the frame with")
+    return thermal.frame_crop(path, spec.thermal_crop) - np.asarray(session_average, dtype=np.float64)
+
+
+def fused_image(
+    paths: Mapping[str, str | Path], spec: FusionSpec, session_average: np.ndarray | None = None
+) -> np.ndarray:
+    """The picture the network is given, as uint8 (before the crop to 224 for the fusion families)."""
+    if spec.tensor_pipeline == BATTERY_CROP:
+        return thermal.difference_picture(battery_difference(paths, spec, session_average), spec.thermal_crop)
     return fuse(modality_arrays(paths, spec), spec.weights, spec.fusion_norm)
 
 
@@ -390,6 +411,11 @@ def check_inputs(paths: Mapping[str, str | Path], spec: FusionSpec) -> InputChec
         except (OSError, ValueError) as error:
             raise ValueError(f"the {label} file {path.name} cannot be read as a picture") from error
         received[name] = f"{width}x{height}"
+        if spec.tensor_pipeline == BATTERY_CROP:
+            # This model reads temperatures from the frame's colors: another size
+            # or palette cannot be read at all, so it is an error, not a note.
+            thermal.read_celsius(path, spec.thermal_crop)
+            continue
         if spec.tensor_pipeline == NATIVE and width * height > NATIVE_MAX_PIXELS:
             raise ValueError(
                 f"the {label} frame is {width}x{height}, too large for this model, "
@@ -401,7 +427,12 @@ def check_inputs(paths: Mapping[str, str | Path], spec: FusionSpec) -> InputChec
     return InputCheck(received, tuple(notes))
 
 
-def model_input(paths: Mapping[str, str | Path], spec: FusionSpec) -> np.ndarray:
+def model_input(
+    paths: Mapping[str, str | Path], spec: FusionSpec, session_average: np.ndarray | None = None
+) -> np.ndarray:
+    """One chirp's files -> network input. ``session_average`` is for the thermal battery-crop models only."""
+    if spec.tensor_pipeline == BATTERY_CROP:
+        return thermal.difference_input(battery_difference(paths, spec, session_average), spec.thermal_crop)
     return to_model_input(fused_image(paths, spec), spec.tensor_norm, spec.tensor_pipeline)
 
 
@@ -425,7 +456,7 @@ def require_voice_model(spec: FusionSpec) -> None:
         raise ValueError("a voice recording can only be read by the voice standalone model")
 
 
-def file_model_input(path: str | Path, spec: FusionSpec) -> np.ndarray:
+def file_model_input(path: str | Path, spec: FusionSpec, session_average: np.ndarray | None = None) -> np.ndarray:
     """One file from disk -> network input, with no chirp capture behind it.
 
     A voice recording is converted to the voice standalone's spectrogram. The
@@ -446,7 +477,7 @@ def file_model_input(path: str | Path, spec: FusionSpec) -> np.ndarray:
                 f"{width}x{height} is too large for this model, "
                 "which runs on a radar frame at its own size (724x256)"
             )
-        return model_input({spec.modalities[0]: path}, spec)
+        return model_input({spec.modalities[0]: path}, spec, session_average)
     image = load_rgb(path)
     if spec.tensor_pipeline == RESIZE256_CROP224 and image.size != (FUSED_SIZE, FUSED_SIZE):
         image = resize(image, FUSED_SIZE, "bilinear")

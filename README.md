@@ -234,13 +234,18 @@ How it works, for whoever maintains the Pi:
 
 ## Models
 
-The app runs 16 ResNet-18 regression checkpoints, trained on 2026-12-12 on the
-recordings of 2026-12-11 (three sessions, six positions for every battery
-level). Each gives the battery level as a number such as 57.3 %. There is one
-for each model and ratio below, and the app starts on the three-modal
-1 - 1 - 1 model. They were installed on 2026-12-13 in place of the 16
-regression checkpoints of 2026-12-10, which were trained on the four-position
-recordings of 2026-12-09 and are now on Google Drive only.
+The app runs 16 ResNet-18 regression checkpoints, one for each model and
+ratio below. Each gives the battery level as a number such as 57.3 %, and the
+app starts on the three-modal 1 - 1 - 1 model. They were trained on 2026-12-18
+on six recording sessions: sessions 1 to 3 of the ten-position recordings of
+2026-12-15 and the three sessions of the six-position recordings of
+2026-12-11. Their file names carry `With_6_Positions`, the name of that
+training in the notebooks, and the model picker shows it.
+
+They were installed on 2026-12-18 in place of the 16 checkpoints of
+2026-12-12, which were trained on the six-position recordings alone. Those,
+and the 16 of 2026-12-10 before them (trained on the four-position recordings
+of 2026-12-09), are now on Google Drive only.
 
 | Model | What it reads | Ratios |
 |---|---|---|
@@ -252,14 +257,36 @@ recordings of 2026-12-09 and are now on Google Drive only.
 | CoBas Thermal and Voice Model | thermal and voice, fused | 1 - 1, 1 - 2, 2 - 1 |
 | CoBas mmWave Thermal Voice Fusion Model | all three, fused | 1 - 1 - 1, 1 - 1 - 2, 1 - 2 - 1, 2 - 1 - 1 |
 
+The thermal model does not read the picture, as the thermal models before it
+did. It reads the battery's temperatures out of the frame's colors and compares
+them with the average of a recorded session, which is stored beside the model.
+
 Until 2026-12-10 the device held 16 older checkpoints as well, one for each
 model and ratio above: classifiers trained on the recordings of 2026-10-21,
 which read the level as one of 11 classes (0 % to 100 % in steps of 10 %).
-They were removed from the device that day, so the model lists show the 16
+They were removed from the device that day, so the model lists show
 regression models only. The app and the inference package still load a
 classifier if its file is put back.
 
-**The installed checkpoints (2026-12-12).** Their notebooks train on positions
+**The installed checkpoints (2026-12-18).** Their notebooks test on session 4
+of the ten-position recordings, recorded on 2026-12-16 with the battery levels
+in a mixed order, which no training used: 330 chirps per model. In the
+notebooks' own test reports the nearest battery level was the true one for 427
+of the 5,280 estimates (8.1 %, where one level in eleven is 9.1 %), and the
+mean errors run from 27.5 to 33.9 points, against 27.3 for answering "50 %"
+every time. No model follows the battery level on a session it has not seen.
+On 2026-12-18 all 16 read that test on the Pi and gave the same figures: all
+16 counts are equal and all 16 mean errors agree to 0.001. The estimates
+follow the order in which session 4 was recorded, not the charge (rank
+correlation -0.94 against +0.17 with the true level); every training session
+was recorded from 100 % down to 0 %. One chirp takes a model 158 ms on
+average, from its files to the estimate.
+All 16 notebooks were compared with those of 2026-12-12: 15 prepare their
+inputs with the same code, and the thermal standalone is a new model, described
+in the
+[inference README](CoBas/Inference/README.md#checkpoints-of-the-ten-position-recordings-2026-12-18).
+
+**The checkpoints of 2026-12-12.** Their notebooks train on positions
 1 to 4, choose the best epoch on position 5 and test on position 6, which the
 models never saw: 660 chirps per model. On 2026-12-13 all 16 read that test
 split on the Pi. For 4,008 of the 10,560 estimates the nearest battery level
@@ -276,7 +303,7 @@ so this is not a test on a new day; the real-time runs below are. The tables
 are in the
 [inference README](CoBas/Inference/README.md#test-split-of-the-six-position-recordings-2026-12-13).
 
-**Real-time results of the installed checkpoints (2026-12-13).** The same day,
+**Real-time results of the checkpoints of 2026-12-12 (2026-12-13).** The same day,
 two days after the training recordings, the eleven batteries were each run
 through Automated Real World Inference three times with 10 chirps per model:
 5,280 chirps that did not exist when the models were trained. The operator
@@ -314,7 +341,7 @@ figures cannot tell the temperature from the session. Against the real-time
 run of 2026-12-10 below, accuracy is still at chance (10.7 % then) and the
 mean error is larger (25.6 points then). The operator states that the run of
 2026-12-10 was made at room temperature. Against session 2 alone, 1,760 chirps
-in each, the installed checkpoints got 264 chirps right where the earlier ones
+in each, the checkpoints of 2026-12-12 got 264 chirps right where the earlier ones
 got 189 (15.0 % against 10.7 %), with a mean error of 29.65 points against
 25.64. The tables by session, model and battery level and this comparison are
 in the
@@ -378,7 +405,9 @@ pipeline work; the models need more recording sessions before their readings
 can be trusted outside the recordings they were trained on. The checkpoints of
 2026-12-12 are the first trained on three sessions and tested on a position
 they never saw. They got 38.0 % right on that position, and on a new day,
-2026-12-13, they were at chance too (11.7 %).
+2026-12-13, they were at chance too (11.7 %). The checkpoints of 2026-12-18
+were trained on six sessions and tested on a seventh: they were at chance on
+it as well (8.1 %).
 
 ## Inference report
 

@@ -6,6 +6,7 @@
     python -m cobas_inference bench     --model MODEL.pth
     python -m cobas_inference build-latest-dataset SOURCE_DATASET_DIR OUT_DIR [--per-class 10]
     python -m cobas_inference check-latest-dataset LATEST_DATASET_DIR
+    python -m cobas_inference thermal-reference FRAMES_DIR --model MODEL.pth [--session 4]
 """
 
 from __future__ import annotations
@@ -22,11 +23,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import preprocess
+from . import preprocess, thermal
 from .model import checkpoint_metadata, head_from_checkpoint, load_checkpoint, load_model, parameter_count
 from .predictor import Predictor, level_number
 from .session import discover_session, find_sessions, label_from_path
-from .specs import MMWAVE, THERMAL, VOICE, resolve_spec
+from .specs import BATTERY_CROP, MMWAVE, THERMAL, VOICE, resolve_spec
 
 
 def _add_model_args(parser: argparse.ArgumentParser) -> None:
@@ -52,7 +53,33 @@ def cmd_inspect(args: argparse.Namespace) -> int:
     print("metadata:")
     print(json.dumps(_json_safe(metadata), indent=2))
     print("resolved spec:")
-    print(resolve_spec(path, metadata, weights_override=args.weights).describe())
+    spec = resolve_spec(path, metadata, weights_override=args.weights)
+    print(spec.describe())
+    if spec.tensor_pipeline == BATTERY_CROP:
+        reference = thermal.reference_path(path)
+        if reference.is_file():
+            print(f"session average: {thermal.SessionAverage.load(reference).describe()}, in {reference.name}")
+        else:
+            print(f"session average: {reference.name} is missing; the model cannot run without it")
+    return 0
+
+
+def cmd_thermal_reference(args: argparse.Namespace) -> int:
+    """Average the battery crops of a session's thermal frames and store them beside a model."""
+    model_path = Path(args.model)
+    spec = resolve_spec(model_path, checkpoint_metadata(load_checkpoint(model_path)))
+    if spec.tensor_pipeline != BATTERY_CROP:
+        print(f"{model_path.name} does not compare its input with a session average.", file=sys.stderr)
+        return 2
+    frames = thermal.session_frames(args.frames, args.session)
+    if not frames:
+        print("No thermal PNG frame found there.", file=sys.stderr)
+        return 2
+    source = args.source or (Path(args.frames).name if args.session is None else f"session {args.session} of {Path(args.frames).name}")
+    average = thermal.SessionAverage.from_frames(frames, spec.thermal_crop, source)
+    target = average.save(args.out or thermal.reference_path(model_path), spec.thermal_crop)
+    print(f"{average.describe()}: {average.celsius.min():+.3f} to {average.celsius.max():+.3f} °C above the surface")
+    print(f"written to {target}")
     return 0
 
 
@@ -283,6 +310,17 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("inspect", help="print checkpoint metadata and the resolved preprocessing spec")
     _add_model_args(p)
     p.set_defaults(func=cmd_inspect)
+
+    p = sub.add_parser(
+        "thermal-reference",
+        help="store the average battery crop of a session's thermal frames for a thermal battery-crop model",
+    )
+    p.add_argument("frames", help="folder with the session's thermal PNG frames, all battery levels (searched recursively)")
+    p.add_argument("--model", required=True, help="the thermal checkpoint the average is for")
+    p.add_argument("--session", type=int, default=None, help="only the files named 'Session_<n>_...'")
+    p.add_argument("--source", default=None, help="what to call these frames in logs (default: the folder name)")
+    p.add_argument("--out", default=None, help=f"where to write it (default: {thermal.REFERENCE_FILE_NAME} beside the model)")
+    p.set_defaults(func=cmd_thermal_reference)
 
     p = sub.add_parser("predict", help="classify one chirp from explicit files")
     _add_model_args(p)

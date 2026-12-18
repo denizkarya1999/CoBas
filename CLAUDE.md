@@ -60,13 +60,16 @@ The README's "What is in this repository" table lists every folder. The main one
   thermal camera, a USB speaker and a USB microphone. Local File Inference and the
   `cobas_inference` command line read files and need no sensor.
 - **The inference models are not in the repository.** `CoBas/Inference/.gitignore` ignores
-  `models/`. The installed models are the 16 regression checkpoints of 2026-12-12 (about
-  45 MB each, one output neuron, `"task": "regression"`), trained on the "CoBas Mini Portable
-  11 Batteries Indoor Lab 6 Positions" recordings. On 2026-12-13 they replaced the 16
-  regression checkpoints of 2026-12-10, which are on Google Drive only. They go in
-  `CoBas/Inference/models/<ratio folder>/` under the notebooks' `<notebook name>_Run_<time>.pth`
-  names; the folder name is the fusion ratio, and the inference README's "Regression models"
-  section lists them. The 16 older classifier checkpoints (`CoBas_..._model.pth`) were removed
+  `models/`. The installed models are the 16 `With_6_Positions` regression checkpoints of
+  2026-12-18 (about 45 MB each, one output neuron, `"task": "regression"`), trained on
+  sessions 1 to 3 of the "CoBas Mini Portable 11 Batteries Indoor Lab 10 Positions Room
+  Temperature" recordings and on the "... Indoor Lab 6 Positions" recordings. On 2026-12-18
+  they replaced the 16 checkpoints of 2026-12-12; those and the 16 of 2026-12-10 are on
+  Google Drive only. They go in `CoBas/Inference/models/<ratio folder>/` under the notebooks'
+  `<notebook name>[_<training>]_Run_<time>.pth` names; the folder name is the fusion ratio, and
+  the inference README's "Regression models" section lists them. The app's defaults and
+  Automated Real World Inference take the newest checkpoint of each model and ratio. The 16
+  older classifier checkpoints (`CoBas_..._model.pth`) were removed
   from the device on 2026-12-10; the code still loads one if its file is put back.
   The README says the models are not in the repository, but one training checkpoint is tracked:
   `CoBas/Machine Learning/Models/CoBas_Multimodal_Fusion_Model.pth` (46 MB). Do not add more.
@@ -79,6 +82,12 @@ The README's "What is in this repository" table lists every folder. The main one
   holds them to two threads; four busy cores made the Pi's 5 V rail dip and reset the radar.
 - **`cobas_inference/specs.py` is the single source of truth for each model's
   preprocessing.** The recipes were matched against the images the training notebooks saved.
+- **The thermal standalone of 2026-12-18 needs a session average.** Its checkpoint says so
+  (`model_input: battery crop ...`), and `resolve_spec` picks the recipe from that, not from
+  the file name. `cobas_inference/thermal.py` reads the temperatures from the frame's colors
+  and subtracts `models/Standalone/thermal_session_average.json`, which
+  `python -m cobas_inference thermal-reference` makes. Without that file the model does not
+  load.
 - **Do not change the radar's chirp profile.** The inference README keeps it fixed so that
   new frames stay comparable with the recorded datasets.
 - **The inference report is in two places**, the root README and

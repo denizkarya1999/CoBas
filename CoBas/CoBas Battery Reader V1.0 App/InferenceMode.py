@@ -114,6 +114,7 @@ class ModelChoice:
     label: str
     regression: bool = False  # judged from the file name; the checkpoint has the last word when it loads
     run: str = ""  # a regression notebook's run time, e.g. '20261210T015012_123456Z'
+    training: str = ""  # which of a notebook's trainings, e.g. 'With 6 Positions'; '' when it has only one
 
     @property
     def short_label(self) -> str:
@@ -129,7 +130,8 @@ class ModelChoice:
             return self.label
         family = FAMILY_LABELS.get(self.family, self.family)
         trained = f" · run of {format_run(self.run)}" if self.run else ""
-        return f"{self.path.parent.name} · {family}\nRegression{trained}"
+        # The training's name stands for "Regression": both would not fit the panel's width.
+        return f"{self.path.parent.name} · {family}\n{self.training or 'Regression'}{trained}"
 
 
 def format_run(run):
@@ -160,10 +162,12 @@ def discover_models(models_directory=DEFAULT_MODELS_DIRECTORY):
         run = regression_run(path)
         if run is None:
             label = f"{path.parent.name} · {family_label} ({path.suffix[1:]})"
-        else:  # the run time tells two trainings of one notebook apart
-            trained = f", run of {format_run(run[1])}" if run[1] else ""
-            label = f"{path.parent.name} · {family_label} · Regression ({path.suffix[1:]}{trained})"
-        choices.append(ModelChoice(path, spec.family, spec.modalities, label, run is not None, run[1] if run else ""))
+        else:  # the training and the run time tell two models of one notebook apart
+            training = f", {run.training}" if run.training else ""
+            trained = f", run of {format_run(run.run)}" if run.run else ""
+            label = f"{path.parent.name} · {family_label} · Regression ({path.suffix[1:]}{training}{trained})"
+        choices.append(ModelChoice(path, spec.family, spec.modalities, label, run is not None,
+                                   run.run if run else "", run.training if run else ""))
     # Three-modal first, then two-modal, then standalone; within a group by folder name.
     # A family's classifier comes before its regression models, and those are oldest run first.
     choices.sort(key=lambda choice: (-len(choice.modalities), choice.path.parent.name, choice.family,

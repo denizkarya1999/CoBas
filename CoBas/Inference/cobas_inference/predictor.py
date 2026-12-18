@@ -16,10 +16,10 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 
-from . import preprocess
+from . import preprocess, thermal
 from .model import OutputHead, TorchRunner, load_model, softmax, to_percent
 from .session import ChirpTriplet
-from .specs import CLASSIFICATION, REGRESSION, VOICE, FusionSpec, is_model_file, resolve_spec
+from .specs import BATTERY_CROP, CLASSIFICATION, REGRESSION, VOICE, FusionSpec, is_model_file, resolve_spec
 
 
 def level_number(label: str) -> float | None:
@@ -123,13 +123,23 @@ class LevelEstimate:
 class Predictor:
     """Load a CoBas model once, then estimate the battery level of chirp triplets."""
 
-    def __init__(self, runner, spec: FusionSpec, head: OutputHead, model_path: Path, metadata: Mapping[str, Any]):
+    def __init__(
+        self,
+        runner,
+        spec: FusionSpec,
+        head: OutputHead,
+        model_path: Path,
+        metadata: Mapping[str, Any],
+        session_average: thermal.SessionAverage | None = None,
+    ):
         self.runner = runner
         self.spec = spec
         self.head = head
         self.class_names = tuple(head.level_names)  # the eleven levels, for either kind of model
         self.model_path = Path(model_path)
         self.metadata = dict(metadata)
+        # Thermal battery-crop models only: what every frame is compared with (see thermal.py).
+        self.session_average = session_average
 
     @classmethod
     def from_model(
@@ -145,7 +155,10 @@ class Predictor:
         model, head, metadata = load_model(model_path)
         runner = TorchRunner(model, threads=threads)
         spec = resolve_spec(model_path, metadata, weights_override=weights_override)
-        return cls(runner, spec, head, model_path, metadata)
+        session_average = None
+        if spec.tensor_pipeline == BATTERY_CROP:
+            session_average = thermal.load_reference(model_path, spec.thermal_crop)
+        return cls(runner, spec, head, model_path, metadata, session_average)
 
     @property
     def task(self) -> str:
@@ -163,15 +176,22 @@ class Predictor:
 
     # -- preprocessing -------------------------------------------------------
 
+    def _average(self) -> np.ndarray | None:
+        return None if self.session_average is None else self.session_average.celsius
+
     def fused_image(self, paths: Mapping[str, str | Path]) -> np.ndarray:
-        return preprocess.fused_image(paths, self.spec)
+        return preprocess.fused_image(paths, self.spec, self._average())
 
     def model_input(self, paths: Mapping[str, str | Path]) -> np.ndarray:
-        return preprocess.model_input(paths, self.spec)
+        return preprocess.model_input(paths, self.spec, self._average())
 
     def check_inputs(self, paths: Mapping[str, str | Path]) -> preprocess.InputCheck:
         """Make sure one chirp's files are what this model reads; raises ValueError when not."""
-        return preprocess.check_inputs(paths, self.spec)
+        check = preprocess.check_inputs(paths, self.spec)
+        if self.session_average is not None:  # say what the frame was compared with, once per log
+            note = f"thermal is compared with {self.session_average.describe()}"
+            check = preprocess.InputCheck(check.received, check.notes + (note,))
+        return check
 
     # -- inference -----------------------------------------------------------
 
@@ -194,7 +214,7 @@ class Predictor:
     def predict_file(self, path: str | Path):
         """Estimate from one picture or voice recording on disk (see ``preprocess.file_model_input``)."""
         started = time.perf_counter()
-        return self._run(preprocess.file_model_input(path, self.spec), started)
+        return self._run(preprocess.file_model_input(path, self.spec, self._average()), started)
 
     def voice_spectrogram(self, path: str | Path) -> np.ndarray:
         """Voice recording -> the spectrogram picture this model reads (voice standalone only)."""

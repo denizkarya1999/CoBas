@@ -17,18 +17,20 @@ regression model gives the level as a number such as 57.3 % (see
 
 Place checkpoints under `CoBas/Inference/models/<ratio folder>/<name>.pth`,
 mirroring the Drive layout (for example
-`models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_Run_20261212T032706_559391Z.pth`).
+`models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_With_6_Positions_Run_20261218T065749_507523Z.pth`).
 The ratio folder is what tells the Thermal-Voice family its fusion weights; the
 other families carry their weights inside the checkpoint. Every model is a
 PyTorch checkpoint: `.pth`, or `.pt` under the same name. No other format is
 loaded.
 
-Since 2026-12-13 the installed models are the 16 regression checkpoints of
-2026-12-12, under the names the notebooks gave them
-(`<notebook name>_Run_<time>.pth`); see
-[Checkpoints of the six-position recordings](#checkpoints-of-the-six-position-recordings-2026-12-13).
-They replaced the 16 regression checkpoints of 2026-12-10, which the sections
-dated 2026-12-10 below were measured with and which are now on Google Drive
+Since 2026-12-18 the installed models are the 16 `With_6_Positions` regression
+checkpoints of that day, under the names the notebooks gave them
+(`<notebook name>_<training>_Run_<time>.pth`); see
+[Checkpoints of the ten-position recordings](#checkpoints-of-the-ten-position-recordings-2026-12-18).
+They replaced the 16 regression checkpoints of 2026-12-12
+(`<notebook name>_Run_<time>.pth`), which the sections dated 2026-12-13 below
+were measured with. Those had replaced the 16 of 2026-12-10, which the sections
+dated 2026-12-10 were measured with. Both older sets are now on Google Drive
 only. The 16 classifier checkpoints of October (`CoBas_..._model.pth`, the ones
 the older dated sections were measured with) were removed from the device on
 2026-12-10. A classifier still loads if its file is put back in its ratio
@@ -39,7 +41,7 @@ folder.
 Run from `CoBas/Inference`:
 
 ```bash
-.venv/bin/python -m cobas_inference inspect --model "models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_Run_20261212T032706_559391Z.pth"
+.venv/bin/python -m cobas_inference inspect --model "models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_With_6_Positions_Run_20261218T065749_507523Z.pth"
 ```
 
 ```bash
@@ -85,13 +87,23 @@ model. Every model gets the same chirps, spread evenly over each level's
 recordings, and `manifest.csv` lists the source files. `check-latest-dataset`
 classifies every file with its own model and reports the misses.
 
+```bash
+.venv/bin/python -m cobas_inference thermal-reference "/home/tailab/Datasets/CoBas/CoBas Mini Portable 11 Batteries Indoor Lab 10 Positions Room Temperature/CoBas Thermal Image Dataset" --model "models/Standalone/Thermal_Image_Regression_Model_Training_With_6_Positions_Run_20261218T001914_458870Z.pth" --session 4
+```
+
+`thermal-reference` is for the thermal standalone models of 2026-12-18 on,
+which compare every frame with the average of a session (see "Checkpoints of
+the ten-position recordings"). It averages the thermal frames under a folder,
+all battery levels together, and writes `thermal_session_average.json` beside
+the model. `--session 4` takes only the files named `Session_4_...`.
+
 ## Python API
 
 ```python
 from cobas_inference import Predictor
 from cobas_inference.session import discover_session
 
-predictor = Predictor.from_model("models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_Run_20261212T032706_559391Z.pth")
+predictor = Predictor.from_model("models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_With_6_Positions_Run_20261218T065749_507523Z.pth")
 combined = predictor.new_aggregator()   # a vote for a classifier, the mean for a regression model
 for chirp in discover_session("Captures/100_Percent_Battery/Session_..."):
     prediction = predictor.predict_triplet(chirp)   # needs the modalities the model uses
@@ -204,8 +216,9 @@ It takes one battery of known level through every model with no further taps:
 **Models.** One model runs for every model type and fusion ratio: its newest
 regression checkpoint, or its classifier where there is none
 (`AutomatedInference.automated_models`). The device holds 16 regression
-models (those of 2026-12-10 until 2026-12-13, those of 2026-12-12 since), so
-those are the 16 that run.
+models (those of 2026-12-10 until 2026-12-13, those of 2026-12-12 until
+2026-12-18, the `With_6_Positions` models of 2026-12-18 since), so those are
+the 16 that run.
 
 **Inputs.** Every model reads its own inputs: one, two or all three of the
 mmWave frame, the thermal frame and the voice recording. Before a model reads a
@@ -472,6 +485,7 @@ and 9 to 18 and 20 to 21 use files from the CoBas Latest Dataset. Screenshots
 | `CoBas_mmwave_and_voice_fusion_model.pth` | mmWave, voice | raw 0–255 mean | 0–1 only |
 | `CoBas_thermal_and_voice_model.pth` | thermal, voice | raw 0–255 mean (thermal via a 224 crop) | 0–1 only |
 | `Standalone/CoBas_thermal_model.pth` | thermal | none (resize 256, crop 224) | 0–1 only |
+| `Standalone/Thermal_Image_Regression_Model_Training_<training>_Run_<time>.pth` (2026-12-18 on) | thermal | none (the battery's temperatures from the frame's colors, minus a session average) | −1 to 1 °C scaled to 0–1, enlarged to 224×224 |
 | `Standalone/CoBas_mmWave_model.pth` | mmWave | none (the raw 724×256 frame, no resize) | 0–1 only |
 | `Standalone/CoBas_voice_reflection_recognition_model.pth` | voice | none (magma-coloured spectrogram, resized to 224×224) | 0–1 only |
 
@@ -1319,6 +1333,171 @@ comparison as bar charts in
 `real_time_comparison_room_temperature_bar_charts.png`. The logs and tables
 are not kept on the Pi. The three figures are also in this repository, in
 `CoBas/Screenshots/Results`.
+
+### Checkpoints of the ten-position recordings (2026-12-18)
+
+On 2026-12-18 the 16 regression checkpoints of 2026-12-12 were replaced by the
+16 "With 6 Positions" checkpoints of the ten-position notebooks, one for each
+model and ratio (684 MB together). The notebooks in the Drive folder
+"Regression-Based Learning - Indoor Lab 10 Positions Room Temperature" trained
+them in Colab that day between 00:19 and 15:48 UTC, and the files were
+downloaded from
+`Models/CoBas Mini Portable 11 Batteries Indoor Lab 10 Positions Room Temperature Model/Regressional Learning`.
+The 16 checkpoints of 2026-12-12 were deleted from the Pi after a listing
+showed all 16 in their Drive folder with the same names and sizes.
+All 16 load with `torch.load(..., weights_only=True)`, say
+`"task": "regression"` and have one output neuron.
+
+Each of these notebooks trains three models, and the name of the training
+stands in the file name between the notebook name and `_Run_`:
+
+| Training | Trains and validates on | Tests on |
+|---|---|---|
+| `One_Session` | session 4 of the ten-position recordings: positions 4 to 10 train, 2 and 3 validate | position 1 of session 4 |
+| `All_Sessions` | sessions 1 to 3: positions 4 to 10 train, 1 and 2 validate | positions 1 to 3 of session 4 |
+| `With_6_Positions` | as All Sessions, and the three sessions of the six-position recordings of 2026-12-11: positions 1 to 5 train, 6 validates (5,610 and 1,320 chirps in all) | the same 330 chirps of session 4 |
+
+Only the `With_6_Positions` models were installed; the other 32 checkpoints of
+that day are on Drive. Session 4 was recorded on 2026-12-16 with the battery
+levels in a mixed order, and no `All_Sessions` or `With_6_Positions` model saw
+it in training.
+
+**What changed in the code.** `specs.regression_run` reads the training out of
+the file name; before, a name with a training in it was not taken for a
+regression model and the picker did not list the file. Any training name is
+accepted, because the notebook decides the recipe and the training only says
+which recordings the model learned from. The model picker shows the training
+in place of the word "Regression" ("With 6 Positions · run of 2026-12-18
+01:57"), and the logs carry it in the model's name. The app's default models
+and Automated Real World Inference take the newest checkpoint of each model
+and ratio, so both use the new models without a change.
+
+**The notebooks' preprocessing.** All 16 notebooks were compared, definition by
+definition, with the six-position notebooks of 2026-12-12 that the recipes
+were last checked against. In 15 of them every function, transform and
+constant that prepares an input is the same text. What changed is the reading
+of the dataset, the split, the three trainings and the checks of the results.
+The mmWave - Thermal notebooks for 1 - 2 and 2 - 1 now store what they do
+(each image divided by 255, no normalization of the tensor), so their
+checkpoints no longer make the loader warn.
+
+The thermal standalone notebook trains a different model. Its network does not
+see the thermal picture. The notebook reads the 24 x 32 sensor temperatures
+back from the frame's colors (the app draws 15 to 30 °C with the 1,201 colors
+of its heat map, every sensor pixel as a 20 x 20 block), cuts out the battery
+(sensor rows 6 to 20, columns 4 to 13) in °C above the median of the surface
+beside it (rows 5 to 19, columns 13 to 16), subtracts the average of that crop
+over all thermal frames of the session, scales -1 to 1 °C to 0 to 1 and
+enlarges the 15 x 10 crop to 224 x 224. `cobas_inference/thermal.py` does the
+same steps. The file name is the same as the older thermal model's, so
+`resolve_spec` takes this recipe when the checkpoint's `model_input` describes
+a battery crop, and warns if the rows, columns or range stored there differ
+from `specs.ThermalCropSpec`. The heat map stored in the notebook is equal to
+the app's `CelsiusHeatMap.COLOR_STOPS`, and in all 4,400 thermal frames of the
+dataset every 20 x 20 block holds one color of it.
+
+**The session average.** The notebook takes the average over every thermal
+frame of a session, all battery levels together, so one frame cannot be scored
+without its session. A live estimate has no session, so the model is given a
+stored average: `models/Standalone/thermal_session_average.json`, made on
+2026-12-18 from the 1,100 thermal frames of session 4 with the
+`thermal-reference` command above. A live estimate therefore compares the
+battery with the batteries of that session, not with the other batteries of
+the day. Without the file the model does not load, and the message names the
+command. The model needs frames saved in the colored display from 15 to 30 °C,
+the app's settings under "Thermal display": a grey frame is refused, and
+another range gives wrong temperatures. Automated Real World Inference notes
+in its log what the frames were compared with.
+
+Which average is used makes no measurable difference to this model yet. On the
+330 test chirps its mean error was 31.7 points with session 4's own average
+(the notebook's way), 29.3 to 29.8 with the average of session 1, 2 or 3, 28.7
+with no average and 31.7 with a running average in the order of recording.
+Always answering 50 % is off by 27.3.
+
+**Test on session 4 (2026-12-18).** Every model estimated the 330 test chirps
+of its notebook on the Pi (positions 1 to 3 of session 4, ten chirps each, for
+every battery level) through `Predictor.predict_paths` on one core. "Notebook"
+is the "Test regression report" each notebook printed in Colab for the same
+chirps, and "Validation error" is the notebook's mean error on its validation
+split. Errors are in percentage points.
+
+| Models sub-folder | Model | Run (UTC) | Validation error | Notebook: right of 330 | Notebook: mean error | Pi: right of 330 | Pi: mean error | Pi: time per chirp |
+|---|---|---|---|---|---|---|---|---|
+| Standalone | Thermal only | 00:19 | 14.3 | 15 | 31.657 | 15 | 31.657 | 122 ms |
+| Standalone | mmWave only | 00:40 | 14.1 | 9 | 28.003 | 9 | 28.003 | 427 ms |
+| Standalone | Voice only | 01:11 | 8.1 | 33 | 33.942 | 33 | 33.942 | 135 ms |
+| 1 - 1 Fusions | mmWave + Thermal | 02:06 | 9.1 | 26 | 27.895 | 26 | 27.895 | 128 ms |
+| 1 - 1 Fusions | mmWave + Voice | 02:43 | 10.1 | 46 | 29.001 | 46 | 29.001 | 141 ms |
+| 1 - 1 Fusions | Thermal + Voice | 01:43 | 6.1 | 36 | 31.289 | 36 | 31.288 | 142 ms |
+| 1 - 2 Fusions | mmWave + Thermal | 05:38 | 8.4 | 9 | 27.479 | 9 | 27.479 | 130 ms |
+| 1 - 2 Fusions | mmWave + Voice | 06:14 | 9.1 | 46 | 27.728 | 46 | 27.728 | 140 ms |
+| 1 - 2 Fusions | Thermal + Voice | 05:06 | 6.1 | 36 | 30.858 | 36 | 30.858 | 145 ms |
+| 2 - 1 Fusions | mmWave + Thermal | 03:54 | 9.4 | 20 | 28.336 | 20 | 28.336 | 129 ms |
+| 2 - 1 Fusions | mmWave + Voice | 04:30 | 9.9 | 27 | 28.474 | 27 | 28.474 | 140 ms |
+| 2 - 1 Fusions | Thermal + Voice | 03:20 | 6.1 | 33 | 31.025 | 33 | 31.025 | 148 ms |
+| 1 - 1 - 1 Fusions | mmWave + Thermal + Voice | 06:57 | 7.7 | 15 | 29.591 | 15 | 29.591 | 147 ms |
+| 1 - 1 - 2 Fusions | mmWave + Thermal + Voice | 15:48 | 6.8 | 20 | 28.984 | 20 | 28.984 | 150 ms |
+| 1 - 2 - 1 Fusions | mmWave + Thermal + Voice | 15:08 | 8.0 | 18 | 28.724 | 18 | 28.724 | 150 ms |
+| 2 - 1 - 1 Fusions | mmWave + Thermal + Voice | 08:03 | 8.3 | 38 | 29.211 | 38 | 29.211 | 154 ms |
+
+The Pi gives the figures the notebooks got in Colab: all 16 counts are equal
+and all 16 mean errors agree to 0.001. Together 427 of the 5,280 estimates
+were right (8.1 %, where one level in eleven is 9.1 %), and the mean error was
+29.5 points, against 27.3 for answering "50 %" every time. No model follows
+the battery level on this session. The validation errors are small because the
+validation chirps come from the sessions the models were trained on.
+
+The estimates follow the order in which session 4 was recorded instead.
+Sessions 1 to 3 and the six-position sessions were all recorded from 100 %
+down to 0 %, so in the training data a battery recorded early is a full one.
+Session 4 was recorded in the order below, and the estimates, averaged over
+the 16 models, fall along it: the rank correlation of the eleven mean
+estimates is -0.94 with the place in the order and +0.17 with the true level.
+
+| Place in the order of recording | True level | Right, of 480 | Mean estimate | Mean error |
+|---|---|---|---|---|
+| 1 | 50 % | 6 | 82.6 % | 32.6 |
+| 2 | 90 % | 114 | 80.2 % | 11.4 |
+| 3 | 30 % | 0 | 75.6 % | 45.6 |
+| 4 | 100 % | 0 | 59.3 % | 40.7 |
+| 5 | 0 % | 2 | 37.9 % | 37.9 |
+| 6 | 70 % | 49 | 46.3 % | 24.0 |
+| 7 | 10 % | 37 | 34.3 % | 24.6 |
+| 8 | 40 % | 143 | 32.4 % | 10.8 |
+| 9 | 80 % | 0 | 31.0 % | 49.0 |
+| 10 | 20 % | 74 | 36.7 % | 17.1 |
+| 11 | 60 % | 2 | 29.1 % | 30.9 |
+
+"Pi: time per chirp" is the inference latency: the time from a chirp's files
+to the estimate, that is, preparing the inputs and running the network. It was
+timed after the test on 33 of the 330 chirps (one per battery level and
+position) with two threads, as in the app; the test itself shared the prepared
+inputs between models, so its own times would mislead. The mean over the 16
+models is 158 ms. The mmWave standalone takes 427 ms because it runs on the
+radar frame at its full size (724 x 256). The Pi was at 81 to 85 °C during the
+timing, with its soft temperature limit active, so a cool Pi is somewhat
+faster. No sensor ran in this test: the chirps are recordings.
+
+The result files are on Google Drive, in
+`Results/CoBas Mini Portable 11 Batteries Indoor Lab 10 Positions Room Temperature/Regressional Learning/In-App Inference/Test Dataset Run In CoBas App`:
+`test_split_results_20261218_170345.txt`,
+`test_split_predictions_20261218_170345.csv` (one row per model and chirp) and
+the tables `test_split_table_by_model.csv` (with the latency of every model),
+`test_split_table_by_battery_level.csv` and
+`test_split_table_model_by_battery_level.csv`. They are not kept on the Pi.
+
+**On the panel (2026-12-18).** The app was run on the touch panel in landscape
+(480 x 320) and in portrait (320 x 480) while the checkpoints of 2026-12-12
+were still installed too. It listed 32 models, on 11 pages of three in
+landscape and 7 pages of five in portrait, and started on the three-modal
+1 - 1 - 1 model of 2026-12-18. Every picker button was measured on every page:
+the widest text is 250 pixels, in buttons of 466 and 306 pixels, and no button
+is cut or overlaps another. In both orientations the thermal standalone loaded
+in 1.5 s and gave a live estimate from the thermal camera, and the three-modal
+model gave one from all three sensors. After the older checkpoints were
+deleted the app was run again in landscape: it lists 16 models on 6 pages and
+starts on the same model.
 
 ## Inference report
 

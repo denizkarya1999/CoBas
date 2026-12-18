@@ -11,6 +11,13 @@ same seven families on the same inputs: every recipe below was compared with
 them on 2026-12-09 and none differs. Only the network's output changes (one
 number instead of eleven classes, see ``model.OutputHead``) and the name of the
 saved file (see ``REGRESSION_RUN_NAMES``).
+
+The notebooks of the ten-position recordings (run on 2026-12-18) train three
+models each and put the training into the file name (``regression_run``). All
+16 were compared with the notebooks above on 2026-12-18: 15 prepare their
+inputs with the same code. The thermal standalone does not: its model reads the
+battery in °C compared with its session (``ThermalCropSpec``), and its
+checkpoint says so in ``model_input``.
 """
 
 from __future__ import annotations
@@ -19,7 +26,7 @@ import re
 import warnings
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping, NamedTuple, Sequence
 
 MMWAVE = "mmwave"
 THERMAL = "thermal"
@@ -64,6 +71,7 @@ UNIT = "unit"  # ToTensor only (0..1)
 RESIZE256_CROP224 = "resize256_crop224"  # fusion families: 256x256 image, center crop 224
 RESIZE224 = "resize224"  # voice standalone: Resize((224, 224)) bilinear, no crop
 NATIVE = "native"  # mmWave standalone: ToTensor on the raw frame, no resize
+BATTERY_CROP = "battery_crop"  # thermal standalone since 2026-12-17: see ThermalCropSpec
 
 
 @dataclass(frozen=True)
@@ -99,6 +107,29 @@ class ImageSpec:
 
 
 @dataclass(frozen=True)
+class ThermalCropSpec:
+    """How the thermal notebook of 2026-12-17 turns a thermal frame into the network input.
+
+    The frame's colors are read back as the 24 x 32 sensor temperatures (the
+    app draws 15-30 °C with the 1,201 colors of its heat map, every sensor
+    pixel as a 20 x 20 block). The battery is cut out in °C above the median
+    of the surface beside it, the average crop of the session is subtracted,
+    and that difference is scaled from ``difference_range`` to 0-1 and enlarged
+    to 224 x 224 (see ``thermal.py``). Rows and columns are sensor pixels,
+    first and one past the last, as in the notebook's slices.
+    """
+
+    sensor_pixel: int = 20  # width and height of one sensor pixel in the frame
+    coldest_celsius: float = 15.0
+    celsius_per_color: float = 0.0125
+    crop_rows: tuple[int, int] = (6, 21)
+    crop_columns: tuple[int, int] = (4, 14)
+    surface_rows: tuple[int, int] = (5, 20)
+    surface_columns: tuple[int, int] = (13, 17)
+    difference_range: tuple[float, float] = (-1.0, 1.0)  # °C, scaled to 0-1 and clipped
+
+
+@dataclass(frozen=True)
 class FusionSpec:
     family: str
     model_filename: str
@@ -110,6 +141,7 @@ class FusionSpec:
     voice: VoiceSpec | None = None
     weights_source: str = "registry default (equal)"
     tensor_pipeline: str = RESIZE256_CROP224
+    thermal_crop: ThermalCropSpec | None = None  # set with the BATTERY_CROP pipeline
 
     def with_weights(self, weights: Sequence[float], source: str) -> "FusionSpec":
         total = float(sum(weights))
@@ -141,6 +173,14 @@ class FusionSpec:
                 parts.append(
                     f"voice=mel{self.voice.n_mels} {self.voice.fmin:g}-{self.voice.fmax:g}Hz "
                     f"{self.voice.quantize} flip:{self.voice.flip_stage}{colour}{size}"
+                )
+            elif name == THERMAL and self.thermal_crop is not None:
+                crop = self.thermal_crop
+                low, high = crop.difference_range
+                parts.append(
+                    f"thermal=°C from the frame's colors, sensor rows {crop.crop_rows[0]}-{crop.crop_rows[1] - 1} "
+                    f"columns {crop.crop_columns[0]}-{crop.crop_columns[1] - 1} above the surface beside it, "
+                    f"minus the session average, {low:g} to {high:g} °C scaled to 0-1"
                 )
             elif name in self.images:
                 image = self.images[name]
@@ -211,6 +251,11 @@ THERMAL_ONLY = FusionSpec(
     images={THERMAL: ImageSpec("bilinear")},
 )
 
+# The thermal standalone of the ten-position notebooks (2026-12-17 on). The
+# file name does not tell it from the one above; the checkpoint's "model_input"
+# does, and ``resolve_spec`` takes this recipe when it is there.
+THERMAL_BATTERY_CROP = replace(THERMAL_ONLY, tensor_pipeline=BATTERY_CROP, thermal_crop=ThermalCropSpec())
+
 MMWAVE_ONLY = FusionSpec(
     family="mmwave",
     model_filename="CoBas_mmWave_model.pth",
@@ -243,7 +288,11 @@ FAMILIES: dict[str, FusionSpec] = {spec.family: spec for spec in REGISTRY.values
 # A regression notebook saves its best model as
 # "<notebook name, spaces as underscores>_Run_<UTC time>.pth", for example
 # "Thermal_Image_Regression_Model_Training_Run_20261210T015012_123456Z.pth".
-# Keys are those notebook names in lower case; values are the families above.
+# The notebooks of the ten-position recordings train three models each and put
+# the training between the two parts: "..._Training_With_6_Positions_Run_<UTC time>.pth"
+# (also "One_Session" and "All_Sessions"). The notebook decides the recipe;
+# the training only says which recordings the model learned from.
+# Keys are the notebook names in lower case; values are the families above.
 REGRESSION_RUN_NAMES: dict[str, str] = {
     "three-modal_fusion_regression_model_training": "mmwave_thermal_voice",
     "mmwave_-_thermal_fusion_regression_model_training": "mmwave_thermal",
@@ -264,19 +313,35 @@ def is_model_file(path: str | Path) -> bool:
     return Path(path).suffix.lower() in MODEL_SUFFIXES
 
 
-def regression_run(path: str | Path) -> tuple[str, str] | None:
-    """(family, run id) when the file name is a regression notebook's, else None.
+class RegressionRun(NamedTuple):
+    """What a regression notebook's file name says about its model."""
 
-    The run id is the UTC time in the name ('20261210T015012_123456Z'), or ''
-    when the file was renamed to the notebook name alone.
+    family: str
+    run: str  # the UTC time in the name ('20261210T015012_123456Z'), or '' when it was renamed away
+    training: str = ""  # 'With 6 Positions', 'All Sessions', 'One Session'; '' for a notebook with one training
+
+
+def regression_run(path: str | Path) -> RegressionRun | None:
+    """(family, run id, training) when the file name is a regression notebook's, else None.
+
+    The training is whatever stands between the notebook name and ``_Run_``,
+    with spaces for the underscores. It is not checked against a list, so a
+    notebook can name a new training without a change here.
     """
     stem = Path(path).stem.replace(" ", "_")
     match = _RUN_SUFFIX.search(stem)
     name = stem[: match.start()] if match else stem
-    family = REGRESSION_RUN_NAMES.get(name.lower())
-    if family is None:
-        return None
-    return family, (match.group(1) if match else "")
+    run = match.group(1) if match else ""
+    lowered = name.lower()
+    family = REGRESSION_RUN_NAMES.get(lowered)
+    if family is not None:
+        return RegressionRun(family, run)
+    for notebook, family in REGRESSION_RUN_NAMES.items():
+        if lowered.startswith(notebook + "_"):
+            training = name[len(notebook) + 1 :].replace("_", " ").strip()
+            if training:
+                return RegressionRun(family, run, training)
+    return None
 
 
 def task_for_model_file(path: str | Path) -> str:
@@ -297,7 +362,7 @@ def spec_for_model_file(path: str | Path) -> FusionSpec:
     known = ", ".join(sorted(REGISTRY))
     raise KeyError(
         f"No preprocessing spec for {Path(path).name!r}. Known: {known}, and the regression "
-        "notebooks' '<notebook name>_Run_<time>.pth' files"
+        "notebooks' '<notebook name>[_<training>]_Run_<time>.pth' files"
     )
 
 
@@ -348,6 +413,11 @@ def resolve_spec(
     model_path = Path(model_path)
     spec = spec_for_model_file(model_path)
     metadata = metadata or {}
+    if reads_battery_crop(metadata):
+        if spec.family != THERMAL_BATTERY_CROP.family:
+            warnings.warn(f"Checkpoint describes a battery crop input, but {model_path.name} is a {spec.family} model")
+        else:
+            spec = THERMAL_BATTERY_CROP
 
     if weights_override is not None:
         spec = spec.with_weights(weights_override, "command line")
@@ -364,8 +434,35 @@ def resolve_spec(
     return spec
 
 
+def reads_battery_crop(metadata: Mapping[str, Any]) -> bool:
+    """True when the checkpoint says its input is the battery crop of the thermal notebook of 2026-12-17."""
+    return "battery crop" in str(metadata.get("model_input", "")).lower()
+
+
+_CROP_TEXT = re.compile(
+    r"sensor rows (\d+)-(\d+), columns (\d+)-(\d+).*?(-?\d+(?:\.\d+)?) to (-?\d+(?:\.\d+)?) °C", re.DOTALL
+)
+
+
+def _cross_check_battery_crop(crop: ThermalCropSpec, metadata: Mapping[str, Any]) -> None:
+    """Warn when the checkpoint names another crop or temperature range than the registry's."""
+    match = _CROP_TEXT.search(str(metadata.get("model_input", "")))
+    if match is None:
+        warnings.warn("Checkpoint describes a battery crop input in words the registry cannot check")
+        return
+    row0, row1, column0, column1 = (int(match.group(i)) for i in range(1, 5))
+    stored = ((row0, row1 + 1), (column0, column1 + 1), (float(match.group(5)), float(match.group(6))))
+    if stored != (crop.crop_rows, crop.crop_columns, crop.difference_range):
+        warnings.warn(
+            f"Checkpoint battery crop {metadata.get('model_input')!r} differs from the registry's "
+            f"rows {crop.crop_rows}, columns {crop.crop_columns}, range {crop.difference_range}"
+        )
+
+
 def _cross_check_metadata(spec: FusionSpec, metadata: Mapping[str, Any]) -> None:
     """Warn when checkpoint metadata disagrees with the registry recipe."""
+    if spec.thermal_crop is not None:
+        _cross_check_battery_crop(spec.thermal_crop, metadata)
     mean = metadata.get("model_input_mean")
     std = metadata.get("model_input_std")
     if mean is not None and std is not None:
