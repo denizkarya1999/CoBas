@@ -153,7 +153,7 @@ the ground truth. The file gives the model, the ground truth, the chirps
 requested and estimated, how many matched, the combined estimate of all
 chirps, and one line per chirp. Since 2026-12-18 it also gives the latency of
 the session: the time from the start of the sensor run to the estimate, with
-the model's own time per chirp.
+the time a chirp took to prepare and the time the network took.
 
 ```
 CoBas inference matches
@@ -273,9 +273,10 @@ thermal feed for that model, to the model's estimate.
 
 - **Per model run.** The time until the model's last chirp was estimated, which
   is when its estimate is complete. It is the "Latency" column of the table.
-  Every model's block repeats it with the model's own share, the time it took
-  to prepare a chirp's files and run the network, and the lines of the chirps
-  give each chirp's latency from the same start.
+  Every model's block repeats it and adds the model's own time: per chirp,
+  preparing the inputs and running the network apart, and how long the model
+  took to load. The lines of the chirps give each chirp's latency from the
+  same start.
 - **Per battery.** "Average latency per model run" at the head of the
   battery's log is the mean over its model runs.
 - **Per session.** A session runs from turning the option on to turning it
@@ -286,22 +287,42 @@ thermal feed for that model, to the model's estimate.
   then reads, for example, "Auto session: 2 batteries, latency 5.2 s. Log
   saved."
 
+The head of a battery's log also gives the conditions it was measured under:
+the processor's temperature at the start and at the end, the number of threads
+the model ran on, what the Pi was holding back for at the end (under-voltage,
+a frequency cap, throttling or its soft temperature limit, and whether any of
+them has occurred since it started), and the memory the app holds, with the
+most it has held since it started.
+
 ```
 Average latency per model run: 3.3 s (16 model runs)
+Processor: 64.5 °C at the start, 69.4 °C at the end; 2 threads for the model; held back at the end: none (since the Pi started: frequency capped, throttled, soft temperature limit)
+Memory: the app holds 758 MB, 808 MB at most since it started
 
 Models folder      Model                     Kind         Chirps  Right  Estimate  Mean error  Largest   Latency
-1 - 1 - 1 Fusions  mmWave + Thermal + Voice  Regression      1/1      1     52.9%         2.9      2.9     5.0 s
+1 - 1 - 1 Fusions  mmWave + Thermal + Voice  Regression      1/1      1     47.8%         2.2      2.2     4.9 s
 1 - 1 - 2 Fusions  mmWave + Thermal + Voice  Regression      1/1      0     62.5%        12.5     12.5     3.2 s
+
+[15] Standalone · Thermal only · Regression
+Latency: 3.0 s from the start of the sensor run to the estimate
+Model's own time: per chirp, preparing the inputs 7 ms, network 142 ms; loading the model took 0.4 s
 ```
 
-The battery's `.csv` has three more columns at its end: `latency_seconds` (the
-chirp's), `inference_ms` (the model's own time for the chirp) and
-`model_run_latency_seconds`. Measured on the device that day with one chirp
-per model: the 16 model runs took 3.0 to 3.3 s each from the start of the
-sensors to the estimate, except the first, which took 5.0 s because its first
-chirp also loads the audio libraries (1.8 s). The battery's average was 3.3 s,
-and the model's own time was 115 to 375 ms per chirp. With two chirps per
-model a run took 5.0 to 5.4 s.
+The battery's `.csv` has five more columns at its end: `latency_seconds`,
+`preprocessing_ms` and `network_ms` for the chirp, and
+`model_run_latency_seconds` and `model_load_seconds` for its model run. The
+session's `.csv` gives every battery's `cpu_celsius_start`, `cpu_celsius_end`,
+`throttled` (the Pi's flags), `app_memory_mb` and `app_memory_peak_mb`.
+
+Measured on the device that day with one chirp per model: the 16 model runs
+took 3.0 to 3.5 s each from the start of the sensors to the estimate, except
+the first, which took 4.9 s because its first chirp also loads the audio
+libraries (1.7 s, counted as preparing the inputs). The battery's average was
+3.3 s. Preparing the inputs took 5 to 42 ms a chirp and the network 117 to
+165 ms, or 464 ms for the mmWave standalone, which runs on the radar frame at
+its full size. A model loaded in 0.4 s. The app held 758 MB, 808 MB at most,
+and the processor went from 64.5 to 69.4 °C. With two chirps per model a run
+took 5.0 to 5.4 s.
 
 **Stopping.** While a run is going the footer button reads "Stop Automated".
 It ends the battery's run, not only the current model: the log is written with

@@ -312,8 +312,9 @@ class ChirpOutcome:
     ``inputs`` says what the model was given ('mmWave 724x256, voice 48000 Hz
     2.00 s') and ``notes`` where that differs from its training recordings.
     ``latency`` is the time from the start of the sensor run to this chirp's
-    estimate, in seconds; ``inference_ms`` is the model's own part of it
-    (preparing the chirp's files and running the network).
+    estimate, in seconds. ``preprocessing_ms`` and ``network_ms`` are the
+    model's own part of it: preparing the chirp's files, and running the
+    network.
     """
     chirp: int
     label: str | None = None
@@ -323,7 +324,8 @@ class ChirpOutcome:
     inputs: str | None = None
     notes: tuple = ()
     latency: float | None = None
-    inference_ms: float | None = None
+    preprocessing_ms: float | None = None
+    network_ms: float | None = None
 
 
 def run_latency(outcomes):
@@ -336,10 +338,19 @@ def run_latency(outcomes):
     return max(times) if times else None
 
 
-def mean_inference_ms(outcomes):
-    """The model's own time per chirp, averaged over the chirps it estimated; None when there is none."""
-    times = [outcome.inference_ms for outcome in outcomes if outcome.label is not None and outcome.inference_ms is not None]
-    return sum(times) / len(times) if times else None
+def stage_times(outcomes):
+    """(preparing the inputs, running the network) in ms per chirp, averaged over the chirps estimated; None when none."""
+    timed = [outcome for outcome in outcomes if outcome.label is not None and outcome.network_ms is not None]
+    if not timed:
+        return None
+    return (sum(outcome.preprocessing_ms or 0.0 for outcome in timed) / len(timed),
+            sum(outcome.network_ms for outcome in timed) / len(timed))
+
+
+def stage_text(outcomes):
+    """'preparing the inputs 31 ms, network 118 ms' for a log, or '' when no chirp was timed."""
+    times = stage_times(outcomes)
+    return "" if times is None else f"preparing the inputs {times[0]:.0f} ms, network {times[1]:.0f} ms"
 
 
 @dataclass
@@ -396,10 +407,10 @@ class MatchLog:
             f"Chirps estimated: {estimated}",
             f"Chirps matching ground truth: {self.matched} of {total}{share}",
         ]
-        latency, own = run_latency(self.outcomes), mean_inference_ms(self.outcomes)
+        latency, own = run_latency(self.outcomes), stage_text(self.outcomes)
         if latency is not None:
             lines.append(f"Latency: {latency:.1f} s from the start of the sensor run to the estimate"
-                         + (f" (the model's own time: {own:.0f} ms per chirp)" if own is not None else ""))
+                         + (f" (per chirp: {own})" if own else ""))
         if regression:
             lines += [
                 f"Mean absolute error: {self.mean_error:.1f} percentage points",
@@ -516,6 +527,8 @@ class ChirpResult:
     percent: float | None = None
     inputs: str = ""  # what the model was given, e.g. 'mmWave 724x256, thermal 640x480'
     input_notes: tuple = ()  # where that differs from the model's training recordings
+    preprocessing_ms: float = 0.0  # preparing the chirp's files for the network
+    network_ms: float = 0.0  # running the network
 
 
 class InferenceEngine:
@@ -531,6 +544,7 @@ class InferenceEngine:
         self.aggregator = None
         self.outcomes = []  # one ChirpOutcome per chirp of the current session, for the match log
         self.session_started = None  # time.monotonic() when the current session's sensor run began
+        self.load_seconds = None  # how long the model that is loaded took to load
         self.session_directory = None
         self._jobs = queue.Queue()
         self._lock = threading.Lock()
@@ -565,7 +579,9 @@ class InferenceEngine:
         try:
             from cobas_inference import Predictor
 
+            began = time.monotonic()
             predictor = Predictor.from_model(choice.path, threads=INFERENCE_THREADS)
+            load_seconds = time.monotonic() - began
         except Exception as error:  # Worker boundary: report, never crash the UI.
             with self._lock:
                 if self.choice is choice:
@@ -576,6 +592,7 @@ class InferenceEngine:
             if self.choice is not choice:
                 return  # A newer selection superseded this load.
             self.predictor = predictor
+            self.load_seconds = load_seconds
             self._loading = False
         # The short label already names the inputs; a longer line is cut off on the portrait panel.
         self.post_ui(self.on_status, f"Model ready: {choice.short_label}")
@@ -643,7 +660,8 @@ class InferenceEngine:
                 latency = None if session_started is None else time.monotonic() - session_started
                 outcomes.append(ChirpOutcome(job.global_index, result.label, result.confidence, percent=result.percent,
                                              inputs=result.inputs, notes=result.input_notes,
-                                             latency=latency, inference_ms=result.elapsed_ms))
+                                             latency=latency, preprocessing_ms=result.preprocessing_ms,
+                                             network_ms=result.network_ms))
             except Exception as error:  # Worker boundary.
                 outcomes.append(ChirpOutcome(job.global_index, problem=str(error)))
                 self.post_ui(self.on_error, f"Chirp {job.global_index}: {error}")
@@ -683,9 +701,13 @@ class InferenceEngine:
         # Every model reads its own inputs. Refuse a chirp whose files this model
         # cannot use, and keep what it was given for the logs.
         check = predictor.check_inputs(paths)
+        # The two stages are timed apart: together they are what predict_paths does.
         started = time.perf_counter()
-        prediction = predictor.predict_paths(paths)
-        elapsed_ms = (time.perf_counter() - started) * 1000.0
+        model_input = predictor.model_input(paths)
+        prepared = time.perf_counter()
+        prediction = predictor.predict_input(model_input)
+        finished = time.perf_counter()
+        elapsed_ms = (finished - started) * 1000.0
         aggregator.add(prediction)
         vote = aggregator.result()
         consistency = aggregator.consistency()
@@ -699,6 +721,7 @@ class InferenceEngine:
             text=prediction.text, vote_text=vote.text,
             percent=prediction.percent if regression else None,
             inputs=check.describe(), input_notes=check.notes,
+            preprocessing_ms=(prepared - started) * 1000.0, network_ms=(finished - prepared) * 1000.0,
         )
 
 def format_battery_level(label):

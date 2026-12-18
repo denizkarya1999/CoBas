@@ -24,6 +24,7 @@ model runs and lists the batteries.
 from __future__ import annotations
 
 import csv
+import subprocess
 import time
 import tkinter as tk
 from dataclasses import dataclass, field
@@ -31,8 +32,8 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import ttk
 
-from InferenceMode import (FAMILY_LABELS, GROUND_TRUTH_LEVELS, MATCH_LOGS_FOLDER, discover_models, level_of,
-                           mean_inference_ms, run_latency)
+from InferenceMode import (FAMILY_LABELS, GROUND_TRUTH_LEVELS, INFERENCE_THREADS, MATCH_LOGS_FOLDER,
+                           discover_models, level_of, run_latency, stage_text, stage_times)
 from Style import is_portrait, px
 from TouchUI import NumberControl, TouchDialog, dialogs
 
@@ -75,6 +76,60 @@ def mean(values):
 
 def seconds_text(value):
     return "-" if value is None else f"{value:.1f} s"
+
+
+# --------------------------------------------------------------------------- #
+# The state of the device, for the conditions a battery was measured under
+# --------------------------------------------------------------------------- #
+
+# vcgencmd get_throttled: what the Pi holds back for now (bits 0 to 3) and has since it started (bits 16 to 19).
+THROTTLE_BITS = ((0, "under-voltage"), (1, "frequency capped"), (2, "throttled"), (3, "soft temperature limit"))
+
+
+def cpu_celsius():
+    """The processor's temperature in °C; None where the system does not report one."""
+    try:
+        return int(Path("/sys/class/thermal/thermal_zone0/temp").read_text()) / 1000.0
+    except (OSError, ValueError):
+        return None
+
+
+def throttled_flags():
+    """The Pi's throttling flags; None where they cannot be read (not a Pi, or no vcgencmd)."""
+    try:
+        output = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=2).stdout
+        return int(output.strip().split("=")[1], 16)
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
+
+
+def throttle_text(flags):
+    """What the Pi was holding back for when the flags were read: 'none', or for example 'throttled'."""
+    if flags is None:
+        return "not reported"
+    now = [name for bit, name in THROTTLE_BITS if flags >> bit & 1]
+    before = [name for bit, name in THROTTLE_BITS if flags >> (bit + 16) & 1]
+    return (", ".join(now) or "none") + (f" (since the Pi started: {', '.join(before)})" if before else "")
+
+
+def app_memory_mb():
+    """(what the app holds now, the most it has held since it started) in MB; None where /proc does not say."""
+    held = {}
+    try:
+        for line in Path("/proc/self/status").read_text().splitlines():
+            if line.startswith(("VmRSS:", "VmHWM:")):
+                held[line[:5]] = int(line.split()[1]) / 1024.0
+    except (OSError, ValueError, IndexError):
+        pass
+    return held.get("VmRSS"), held.get("VmHWM")
+
+
+def celsius_text(value):
+    return "-" if value is None else f"{value:.1f} °C"
+
+
+def megabytes_text(value):
+    return "-" if value is None else f"{value:.0f} MB"
 
 
 # --------------------------------------------------------------------------- #
@@ -161,6 +216,7 @@ class ModelRun:
     problem: str | None = None  # why the session ended early or gave nothing
     seconds: float = 0.0
     attempts: int = 1
+    load_seconds: float | None = None  # how long the model took to load before its run
 
     @property
     def kind(self):
@@ -194,6 +250,19 @@ class AutomatedLog:
     runs: list = field(default_factory=list)
     finished_at: datetime | None = None
     end_reason: str | None = None  # None when every model ran
+    # The conditions the battery was measured under: the processor's temperature at the start and the end,
+    # the Pi's throttling flags and the app's memory at the end (see read_device_state).
+    celsius_start: float | None = None
+    celsius_end: float | None = None
+    throttled: int | None = None
+    memory_mb: float | None = None
+    memory_peak_mb: float | None = None
+
+    def read_device_state(self):
+        """Take the readings of the end of the run; called once, just before the log is written."""
+        self.celsius_end = cpu_celsius()
+        self.throttled = throttled_flags()
+        self.memory_mb, self.memory_peak_mb = app_memory_mb()
 
     # -- counting --------------------------------------------------------------
 
@@ -268,6 +337,9 @@ class AutomatedLog:
             f"Outcome: {'ended early: ' + self.end_reason if self.end_reason else 'every model ran'}",
             f"Duration: {seconds // 60} min {seconds % 60} s",
             f"Average latency per model run: {seconds_text(self.average_latency)} ({len(self.latencies)} model runs)",
+            f"Processor: {celsius_text(self.celsius_start)} at the start, {celsius_text(self.celsius_end)} at the end; "
+            f"{INFERENCE_THREADS} threads for the model; held back at the end: {throttle_text(self.throttled)}",
+            f"Memory: the app holds {megabytes_text(self.memory_mb)}, {megabytes_text(self.memory_peak_mb)} at most since it started",
             "",
             "Every model got its own chirps. A regression model's chirp is right when the battery level nearest",
             f"to its estimate is {self.level}%; a classifier's when it names {self.level}%. Errors are in percentage",
@@ -297,9 +369,11 @@ class AutomatedLog:
             ]
             lines += [f"Note: {note}" for note in notes]
             if run.latency is not None:
-                own = mean_inference_ms(run.outcomes)
-                lines.append(f"Latency: {seconds_text(run.latency)} from the start of the sensor run to the estimate"
-                             + (f" (the model's own time: {own:.0f} ms per chirp)" if own is not None else ""))
+                lines.append(f"Latency: {seconds_text(run.latency)} from the start of the sensor run to the estimate")
+            own = ([f"per chirp, {stage_text(run.outcomes)}"] if stage_times(run.outcomes) else []) + (
+                [f"loading the model took {run.load_seconds:.1f} s"] if run.load_seconds is not None else [])
+            if own:
+                lines.append("Model's own time: " + "; ".join(own))
             if run.problem:
                 lines.append(f"Problem: {run.problem}")
             if run.attempts > 1:
@@ -328,7 +402,7 @@ class AutomatedLog:
 
     COLUMNS = ("date", "battery_level", "models_folder", "model", "kind", "checkpoint", "chirp", "estimate_percent",
                "nearest_level", "error", "right", "confidence", "inputs", "notes", "problem",
-               "latency_seconds", "inference_ms", "model_run_latency_seconds")
+               "latency_seconds", "preprocessing_ms", "network_ms", "model_run_latency_seconds", "model_load_seconds")
 
     def rows(self):
         """One row per chirp, for a spreadsheet."""
@@ -338,6 +412,7 @@ class AutomatedLog:
                 "models_folder": run.choice.path.parent.name, "model": self.model_name(run), "kind": run.kind,
                 "checkpoint": run.choice.path.name,
                 "model_run_latency_seconds": "" if run.latency is None else f"{run.latency:.3f}",
+                "model_load_seconds": "" if run.load_seconds is None else f"{run.load_seconds:.3f}",
             }
             if not run.outcomes:
                 yield {**common, "problem": run.problem or "no chirp ran"}
@@ -353,7 +428,8 @@ class AutomatedLog:
                     "inputs": outcome.inputs or "", "notes": "; ".join(outcome.notes),
                     "problem": outcome.problem or "",
                     "latency_seconds": "" if outcome.latency is None else f"{outcome.latency:.3f}",
-                    "inference_ms": "" if outcome.inference_ms is None else f"{outcome.inference_ms:.1f}",
+                    "preprocessing_ms": "" if outcome.preprocessing_ms is None else f"{outcome.preprocessing_ms:.1f}",
+                    "network_ms": "" if outcome.network_ms is None else f"{outcome.network_ms:.1f}",
                 }
 
     def write(self, directory):
@@ -382,7 +458,8 @@ class SessionLog:
 
     COLUMNS = ("session_started", "battery_started", "battery_level", "chirps_per_model", "model_runs",
                "model_runs_with_estimate", "chirps_estimated", "chirps_right", "average_latency_seconds",
-               "session_average_latency_seconds", "log")
+               "session_average_latency_seconds", "log", "cpu_celsius_start", "cpu_celsius_end", "throttled",
+               "app_memory_mb", "app_memory_peak_mb")
 
     @property
     def latencies(self):
@@ -409,6 +486,9 @@ class SessionLog:
 
     def text(self):
         seconds = int((self.finished_at - self.started_at).total_seconds())
+        temperatures = [value for battery in self.batteries for value in (battery.celsius_start, battery.celsius_end)
+                        if value is not None]
+        peaks = [battery.memory_peak_mb for battery in self.batteries if battery.memory_peak_mb is not None]
         lines = [
             "CoBas automated real world inference session",
             f"Started: {self.started_at:%Y-%m-%d %H:%M:%S}",
@@ -417,6 +497,8 @@ class SessionLog:
             f"Batteries: {len(self.batteries)}",
             f"Model runs: {self.model_runs} ({len(self.latencies)} with an estimate)",
             f"Average latency per model run, whole session: {seconds_text(self.average_latency)}",
+            f"Processor: {celsius_text(min(temperatures, default=None))} to {celsius_text(max(temperatures, default=None))} "
+            f"over the session; the app held at most {megabytes_text(max(peaks, default=None))}",
             "",
             "A session runs from turning Automated Real World Inference on to turning it off. Latency is the time",
             "from the start of a model's sensor run to its estimate, that is, until its last chirp was estimated.",
@@ -445,6 +527,11 @@ class SessionLog:
                 "average_latency_seconds": "" if battery.average_latency is None else f"{battery.average_latency:.3f}",
                 "session_average_latency_seconds": "" if average is None else f"{average:.3f}",
                 "log": f"{battery.stem}.txt",
+                "cpu_celsius_start": "" if battery.celsius_start is None else f"{battery.celsius_start:.1f}",
+                "cpu_celsius_end": "" if battery.celsius_end is None else f"{battery.celsius_end:.1f}",
+                "throttled": "" if battery.throttled is None else f"0x{battery.throttled:x}",
+                "app_memory_mb": "" if battery.memory_mb is None else f"{battery.memory_mb:.0f}",
+                "app_memory_peak_mb": "" if battery.memory_peak_mb is None else f"{battery.memory_peak_mb:.0f}",
             }
 
     def write(self, directory):
@@ -575,7 +662,8 @@ class AutomatedInference:
         self.chirps = chirps
         self.saved_chirps = app.pulse_count_text.get()
         self.saved_model = app.selected_model
-        self.log = AutomatedLog(level, chirps, len(self.models), datetime.now().astimezone())
+        self.log = AutomatedLog(level, chirps, len(self.models), datetime.now().astimezone(),
+                                celsius_start=cpu_celsius())
         self.running = True
         app.set_capture_options_state(False)
         app.refresh_info_panel()
@@ -655,6 +743,7 @@ class AutomatedInference:
             final_label=combined.label if combined is not None else None,
             final_text=combined.text if combined is not None else None,
             problem=app.inference_notice, seconds=time.monotonic() - self.session_began, attempts=self.attempt,
+            load_seconds=app.inference.load_seconds,
         )
         app.set_capture_options_state(False)
         self.show_stop_button()
@@ -708,6 +797,7 @@ class AutomatedInference:
         app.track_button.configure(text=app.start_button_text(), style="Start.TButton", state="normal")
         if log.runs:
             self.session_logs.append(log)  # for the session's log, written when the option goes off
+            log.read_device_state()
             try:
                 log.write(Path(app.base_dir) / MATCH_LOGS_FOLDER)
                 saved, fine = f"Log saved in {MATCH_LOGS_FOLDER}", True
@@ -756,6 +846,7 @@ class AutomatedInference:
             self.log.finished_at = datetime.now().astimezone()
             self.log.end_reason = "the app was closed"
             self.session_logs.append(self.log)
+            self.log.read_device_state()
             try:
                 self.log.write(Path(self.app.base_dir) / MATCH_LOGS_FOLDER)
             except OSError as error:
