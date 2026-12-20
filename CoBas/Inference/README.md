@@ -88,7 +88,7 @@ recordings, and `manifest.csv` lists the source files. `check-latest-dataset`
 classifies every file with its own model and reports the misses.
 
 ```bash
-.venv/bin/python -m cobas_inference thermal-reference "/home/tailab/Datasets/CoBas/CoBas Mini Portable 11 Batteries Indoor Lab 10 Positions Room Temperature/CoBas Thermal Image Dataset" --model "models/Standalone/Thermal_Image_Regression_Model_Training_With_6_Positions_Run_20261218T001914_458870Z.pth" --session 4
+.venv/bin/python -m cobas_inference thermal-reference "/home/tailab/Datasets/CoBas/CoBas Mini Portable 11 Batteries 10 Positions with Mixed Order Dataset/CoBas Thermal Image Dataset" --model "models/Standalone/Thermal_Image_Regression_Model_Training_With_6_Positions_Run_20261218T001914_458870Z.pth" --session 4
 ```
 
 `thermal-reference` is for the thermal standalone models of 2026-12-18 on,
