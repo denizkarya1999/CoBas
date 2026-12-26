@@ -1722,6 +1722,99 @@ and none is at 0 % or 100 %. Session 7 was recorded in the order 40, 90, 20,
 80, 50, 10, 70, 30, 0, 100, 60 %, and the rank correlation of the eleven mean
 estimates is -0.69 with the place in that order and +0.40 with the true level.
 
+**Session 7 on the Pi (2026-12-25).** After the check above the Pi read
+session 7 with all 16 models the way the app reads a chirp:
+`Predictor.check_inputs`, `model_input` and `predict_input`, one chirp and one
+model at a time. The test took three chirps of every placement, chirps 1, 5
+and 10 of each of the 10 positions of the 11 battery levels. That is 330 of the
+session's 1,100 chirps per model and 5,280 estimates, the size of the test of
+2026-12-18. All 1,100 chirps with all 16 models are 17,600 estimates, which
+would take about 100 minutes on this Pi: it has no fan and pauses to cool, and
+the first five models took 37 minutes. The test was cut to this size after
+those five had read the whole session.
+
+| Models sub-folder | Model | Notebook: right of 330 | Notebook: within ±10% | Notebook: mean error | Pi: right of 330 | Pi: within ±10% | Pi: mean error | Pi against notebook: largest difference | Pi: time per chirp |
+|---|---|---|---|---|---|---|---|---|---|
+| Standalone | mmWave | 39 | 90 | 27.048 | 39 | 90 | 27.048 | 0.0001 | 454 ms |
+| Standalone | Thermal | 22 | 86 | 30.636 | 22 | 86 | 30.636 | 0.0002 | 102 ms |
+| Standalone | Voice | 22 | 70 | 35.738 | 22 | 70 | 35.738 | 0.0275 | 148 ms |
+| 1 - 1 Fusions | mmWave + Thermal | 40 | 112 | 26.510 | 40 | 112 | 26.510 | 0.0001 | 131 ms |
+| 1 - 1 Fusions | mmWave + Voice | 34 | 104 | 28.677 | 34 | 104 | 28.677 | 0.0220 | 154 ms |
+| 1 - 1 Fusions | Thermal + Voice | 37 | 96 | 26.779 | 37 | 96 | 26.779 | 0.0312 | 154 ms |
+| 1 - 2 Fusions | mmWave + Thermal | 46 | 103 | 26.103 | 46 | 103 | 26.103 | 0.0000 | 126 ms |
+| 1 - 2 Fusions | mmWave + Voice | 33 | 98 | 29.773 | 33 | 98 | 29.773 | 0.0140 | 135 ms |
+| 1 - 2 Fusions | Thermal + Voice | 28 | 91 | 26.646 | 28 | 91 | 26.646 | 0.0691 | 143 ms |
+| 2 - 1 Fusions | mmWave + Thermal | 35 | 106 | 27.237 | 35 | 106 | 27.237 | 0.0001 | 127 ms |
+| 2 - 1 Fusions | mmWave + Voice | 24 | 98 | 28.992 | 24 | 98 | 28.993 | 0.0116 | 136 ms |
+| 2 - 1 Fusions | Thermal + Voice | 39 | 111 | 25.100 | 39 | 111 | 25.100 | 0.0353 | 141 ms |
+| 1 - 1 - 1 Fusions | mmWave + Thermal + Voice | 50 | 107 | 26.017 | 50 | 107 | 26.017 | 0.0072 | 148 ms |
+| 1 - 1 - 2 Fusions | mmWave + Thermal + Voice | 51 | 114 | 25.376 | 51 | 114 | 25.377 | 0.0463 | 146 ms |
+| 1 - 2 - 1 Fusions | mmWave + Thermal + Voice | 69 | 119 | 25.365 | 69 | 119 | 25.365 | 0.0072 | 148 ms |
+| 2 - 1 - 1 Fusions | mmWave + Thermal + Voice | 43 | 117 | 27.607 | 43 | 117 | 27.607 | 0.0057 | 147 ms |
+| | **All 16 models** | **612** | **1,622** | **27.73** | **612** | **1,622** | **27.73** | **0.0691** | **159 ms** |
+
+The Pi gives the figures the notebooks got in Colab on the same chirps: all 16
+counts of right chirps and all 16 counts within ±10% are equal, the mean errors
+agree to 0.001, and the largest difference between the two estimates of one
+chirp is 0.069 points. Together 612 of the 5,280 estimates were right (11.6 %)
+and 1,622 were within ±10% (30.7 %), with a mean error of 27.7 points, which
+is the picture of the notebooks' whole session above. No chirp's files differed
+from what a model was trained on.
+
+The five models that had read the whole session before the test was cut gave
+the notebooks' figures on all 1,100 chirps as well:
+
+| Models sub-folder | Model | Pi: right of 1,100 | Pi: within ±10% | Pi: mean error | Notebook: right | Notebook: within ±10% | Notebook: mean error | Largest difference |
+|---|---|---|---|---|---|---|---|---|
+| Standalone | mmWave | 126 | 299 | 27.073 | 126 | 299 | 27.073 | 0.0001 |
+| Standalone | Thermal | 83 | 283 | 30.380 | 83 | 283 | 30.380 | 0.0002 |
+| Standalone | Voice | 96 | 243 | 34.878 | 96 | 243 | 34.878 | 0.1175 |
+| 1 - 1 Fusions | mmWave + Thermal | 135 | 362 | 26.632 | 135 | 362 | 26.632 | 0.0001 |
+| 1 - 1 Fusions | mmWave + Voice | 117 | 342 | 28.914 | 117 | 342 | 28.914 | 0.0260 |
+
+By battery level, over the 16 models and the 330 chirps of each:
+
+| Battery level | Right, of 480 | Within ±10% | Mean estimate | Mean error |
+|---|---|---|---|---|
+| 0 % | 0 | 10 | 36.3 % | 36.3 |
+| 10 % | 4 | 40 | 44.0 % | 34.0 |
+| 20 % | 28 | 96 | 49.4 % | 29.5 |
+| 30 % | 219 | 403 | 34.9 % | 8.2 |
+| 40 % | 78 | 258 | 48.5 % | 16.4 |
+| 50 % | 142 | 352 | 51.2 % | 10.7 |
+| 60 % | 18 | 110 | 36.9 % | 23.2 |
+| 70 % | 82 | 181 | 48.8 % | 21.7 |
+| 80 % | 37 | 148 | 54.5 % | 25.6 |
+| 90 % | 4 | 24 | 50.5 % | 39.5 |
+| 100 % | 0 | 0 | 40.2 % | 59.8 |
+
+The mean estimate lies between 34.9 % and 54.5 % for every level, so 439 of
+the 612 right answers are at 30 %, 40 % and 50 % and none is at 0 % or 100 %.
+
+"Pi: time per chirp" is the inference latency: the time from a chirp's files
+to the estimate, that is, preparing the inputs and running the network. It was
+timed after the test on 33 chirps per model (three per battery level) as the
+app runs a model: its thread limits (`CpuLimits`) set first and two threads
+for the network. The mean over the 16 models is 159 ms, where the timing of
+2026-12-18 gave 158 ms. Preparing the inputs takes 6 to 32 ms and the network
+97 to 131 ms. The mmWave standalone takes 454 ms (413 ms at the median)
+because it runs on the radar frame at its full size (724 x 256). The Pi was at
+60 to 81 °C during the timing. A first timing that evening gave a mean of
+184 ms and was replaced: it ran without the app's thread limits, held to two
+cores, on a Pi at 79 to 85 °C, and there the models that read voice took 155
+to 161 ms in the network, which they do not in the app. No sensor ran in this
+test: the chirps are recordings.
+
+The result files are on Google Drive, in
+`Results/CoBas Mini Portable 11 Batteries Indoor Lab 10 Positions Room Temperature with Diverse Inputs/Regressional Learning/In-App Inference/Test Dataset Run In CoBas App`:
+`test_split_results_20261225_200206.txt`,
+`test_split_predictions_20261225_200206.csv` (one row per model and chirp) and
+the tables `test_split_table_by_model.csv` (with the latency of every model),
+`test_split_table_by_battery_level.csv` and
+`test_split_table_model_by_battery_level.csv`. They have the columns of the
+files of 2026-12-18 and, last, the counts within ±10%. They are not kept on
+the Pi.
+
 **On the panel (2026-12-25).** The app was run on the touch panel in portrait
 (320 x 480) after the older checkpoints were deleted. It lists 16 models on 4
 pages of five and starts on the three-modal 1 - 1 - 1 model of 2026-12-24. One

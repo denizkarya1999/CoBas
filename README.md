@@ -290,10 +290,13 @@ is 9.1 %). For 5,254 (29.9 %) it was the true one or the one next to it, which
 the notebooks call within ±10%; guessing a level gives 25.6 %. The mean errors
 run from 25.4 to 34.9 points, against 27.3 for answering "50 %" every time.
 The three-modal 1 - 2 - 1 model does best (20.5 % right, 35.7 % within ±10%,
-mean error 25.4). On 2026-12-25 the Pi read 110 chirps of that session with
-every model, one of each battery level and position, and gave the notebooks'
-own estimates: the largest difference is 0.035 points, and all 16 counts of
-right and within-±10% chirps are equal. The table of the 16 models is in the
+mean error 25.4). On 2026-12-25 the Pi read three chirps of every placement of
+that session with every model, 330 chirps per model and 5,280 estimates, and
+gave the notebooks' figures on the same chirps: all 16 counts of right and
+within-±10% chirps are equal and the mean errors agree to 0.001 (612 right,
+1,622 within ±10%, mean error 27.7 points). Five of the models read all 1,100
+chirps and gave the notebooks' counts on those too. One chirp takes a model
+159 ms on average, from its files to the estimate. The tables are in the
 [inference README](CoBas/Inference/README.md#checkpoints-trained-with-all-datasets-2026-12-25).
 
 **The checkpoints of 2026-12-18.** Their notebooks test on session 4
