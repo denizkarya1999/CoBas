@@ -17,21 +17,22 @@ regression model gives the level as a number such as 57.3 % (see
 
 Place checkpoints under `CoBas/Inference/models/<ratio folder>/<name>.pth`,
 mirroring the Drive layout (for example
-`models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_With_6_Positions_Run_20261218T065749_507523Z.pth`).
+`models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_All_Datasets_Run_20261224T200828_253310Z.pth`).
 The ratio folder is what tells the Thermal-Voice family its fusion weights; the
 other families carry their weights inside the checkpoint. Every model is a
 PyTorch checkpoint: `.pth`, or `.pt` under the same name. No other format is
 loaded.
 
-Since 2026-12-18 the installed models are the 16 `With_6_Positions` regression
-checkpoints of that day, under the names the notebooks gave them
-(`<notebook name>_<training>_Run_<time>.pth`); see
-[Checkpoints of the ten-position recordings](#checkpoints-of-the-ten-position-recordings-2026-12-18).
-They replaced the 16 regression checkpoints of 2026-12-12
-(`<notebook name>_Run_<time>.pth`), which the sections dated 2026-12-13 below
-were measured with. Those had replaced the 16 of 2026-12-10, which the sections
-dated 2026-12-10 were measured with. Both older sets are now on Google Drive
-only. The 16 classifier checkpoints of October (`CoBas_..._model.pth`, the ones
+Since 2026-12-25 the installed models are the 16 `All_Datasets` regression
+checkpoints of 2026-12-24 and 2026-12-25, under the names the notebooks gave
+them (`<notebook name>_<training>_Run_<time>.pth`); see
+[Checkpoints trained with all datasets](#checkpoints-trained-with-all-datasets-2026-12-25).
+They replaced the 16 `With_6_Positions` checkpoints of 2026-12-18, which the
+section dated 2026-12-18 below was measured with. Those had replaced the 16
+regression checkpoints of 2026-12-12 (`<notebook name>_Run_<time>.pth`), which
+the sections dated 2026-12-13 were measured with, and those the 16 of
+2026-12-10, which the sections dated 2026-12-10 were measured with. The three
+older sets are now on Google Drive only. The 16 classifier checkpoints of October (`CoBas_..._model.pth`, the ones
 the older dated sections were measured with) were removed from the device on
 2026-12-10. A classifier still loads if its file is put back in its ratio
 folder.
@@ -41,7 +42,7 @@ folder.
 Run from `CoBas/Inference`:
 
 ```bash
-.venv/bin/python -m cobas_inference inspect --model "models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_With_6_Positions_Run_20261218T065749_507523Z.pth"
+.venv/bin/python -m cobas_inference inspect --model "models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_All_Datasets_Run_20261224T200828_253310Z.pth"
 ```
 
 ```bash
@@ -91,11 +92,15 @@ classifies every file with its own model and reports the misses.
 .venv/bin/python -m cobas_inference thermal-reference "/home/tailab/Datasets/CoBas/CoBas Mini Portable 11 Batteries 10 Positions with Mixed Order Dataset/CoBas Thermal Image Dataset" --model "models/Standalone/Thermal_Image_Regression_Model_Training_With_6_Positions_Run_20261218T001914_458870Z.pth" --session 4
 ```
 
-`thermal-reference` is for the thermal standalone models of 2026-12-18 on,
-which compare every frame with the average of a session (see "Checkpoints of
-the ten-position recordings"). It averages the thermal frames under a folder,
-all battery levels together, and writes `thermal_session_average.json` beside
-the model. `--session 4` takes only the files named `Session_4_...`.
+`thermal-reference` is for the thermal standalone model of 2026-12-18, which
+compares every frame with the average of a session (see "Checkpoints of the
+ten-position recordings") and is given that average in a file. It averages the
+thermal frames under a folder, all battery levels together, and writes
+`thermal_session_average.json` beside the model. `--session 4` takes only the
+files named `Session_4_...`. A thermal model of 2026-12-24 on carries its
+reference in its checkpoint and needs no file (see "Checkpoints trained with
+all datasets"): the command refuses to write one for it, and `inspect` prints
+what a model will be compared with.
 
 ## Python API
 
@@ -103,7 +108,7 @@ the model. `--session 4` takes only the files named `Session_4_...`.
 from cobas_inference import Predictor
 from cobas_inference.session import discover_session
 
-predictor = Predictor.from_model("models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_With_6_Positions_Run_20261218T065749_507523Z.pth")
+predictor = Predictor.from_model("models/1 - 1 - 1 Fusions/Three-Modal_Fusion_Regression_Model_Training_All_Datasets_Run_20261224T200828_253310Z.pth")
 combined = predictor.new_aggregator()   # a vote for a classifier, the mean for a regression model
 for chirp in discover_session("Captures/100_Percent_Battery/Session_..."):
     prediction = predictor.predict_triplet(chirp)   # needs the modalities the model uses
@@ -153,7 +158,10 @@ the ground truth. The file gives the model, the ground truth, the chirps
 requested and estimated, how many matched, the combined estimate of all
 chirps, and one line per chirp. Since 2026-12-18 it also gives the latency of
 the session: the time from the start of the sensor run to the estimate, with
-the time a chirp took to prepare and the time the network took.
+the time a chirp took to prepare and the time the network took. Since
+2026-12-25 it also counts the chirps within ±10%: those whose level is the
+ground truth or the level next to it ("Within ±10%" under Automated Real World
+Inference below says how it is counted).
 
 ```
 CoBas inference matches
@@ -164,12 +172,14 @@ Ground truth: 10%
 Chirps requested: 3
 Chirps estimated: 3
 Chirps matching ground truth: 2 of 3 (67%)
+Chirps within ±10% of ground truth: 3 of 3 (100%)
 Final estimate (all chirps combined): 10% (match)
+A chirp is within ±10% when the level it names is the ground truth or the level next to it.
 
-Chirp  Estimate  Confidence  Match
-1      10%       82%         yes
-2      20%       51%         no
-3      10%       77%         yes
+Chirp  Estimate  Confidence  Match  ±10%
+1      10%       82%         yes    yes
+2      20%       51%         no     yes
+3      10%       77%         yes    yes
 ```
 
 With a regression model a chirp matches when the battery level nearest to its
@@ -179,20 +189,23 @@ line shows the estimate, its nearest level and its error in percentage points:
 
 ```
 Chirps matching ground truth: 3 of 3 (100%)
+Chirps within ±10% of ground truth: 3 of 3 (100%)
 Mean absolute error: 2.2 percentage points
 Final estimate (mean of all chirps): 47.8%, nearest level 50% (match)
 A chirp matches when the battery level nearest to its estimate is the ground truth.
+It is within ±10% when that level is the ground truth or the level next to it.
 
-Chirp  Estimate  Nearest  Error  Match
-1      47.8%     50%      2.2    yes
-2      47.7%     50%      2.3    yes
-3      47.8%     50%      2.2    yes
+Chirp  Estimate  Nearest  Error  Match  ±10%
+1      47.8%     50%      2.2    yes    yes
+2      47.7%     50%      2.3    yes    yes
+3      47.8%     50%      2.2    yes    yes
 ```
 
 A chirp that could not be estimated (a missing radar frame, for example) is
-listed with the reason and counted as not matched. A stopped session logs the
-chirps that ran; a session in which no chirp ran writes no file. The status
-line shows the count after each session. `Inference Logs/` is ignored by git.
+listed with the reason and counted as not matched and not within ±10%. A
+stopped session logs the chirps that ran; a session in which no chirp ran
+writes no file. The status line shows the count of matches after each session.
+`Inference Logs/` is ignored by git.
 
 The app side lives in `CoBas Battery Reader V1.0 App/InferenceMode.py`; the
 capture, pulse and sensor code is untouched.
@@ -217,10 +230,10 @@ It takes one battery of known level through every model with no further taps:
 
 **Models.** One model runs for every model type and fusion ratio: its newest
 regression checkpoint, or its classifier where there is none
-(`AutomatedInference.automated_models`). The device holds 16 regression
-models (those of 2026-12-10 until 2026-12-13, those of 2026-12-12 until
-2026-12-18, the `With_6_Positions` models of 2026-12-18 since), so those are
-the 16 that run.
+(`AutomatedInference.automated_models`). The 16 that run have been the
+regression models of 2026-12-10 until 2026-12-13, those of 2026-12-12 until
+2026-12-18, the `With_6_Positions` models of 2026-12-18 until 2026-12-25, and
+the `All_Datasets` models of 2026-12-24 and 25 since.
 
 **Inputs.** Every model reads its own inputs: one, two or all three of the
 mmWave frame, the thermal frame and the voice recording. Before a model reads a
@@ -323,6 +336,47 @@ libraries (1.7 s, counted as preparing the inputs). The battery's average was
 its full size. A model loaded in 0.4 s. The app held 758 MB, 808 MB at most,
 and the processor went from 64.5 to 69.4 °C. With two chirps per model a run
 took 5.0 to 5.4 s.
+
+**Within ±10% (2026-12-25).** Beside the chirps a model got right, the logs
+count the chirps within ±10%: those whose nearest battery level is the
+battery's own level or the one next to it. It is the second measure of the
+training notebooks ("Accuracy within ±10%" beside "Exact accuracy"), and like
+the first it goes by the level nearest to the estimate, not by the estimate
+itself: for a 50 % battery an estimate of 64.9 % counts, because its nearest
+level is 60 %, and one of 65.1 % does not. A classifier's chirp counts when
+the level it names is the battery's or the one next to it. Guessing one of the
+eleven levels is right for 9.1 % of the chirps and within ±10% for 25.6 %.
+
+- A battery's log gives "Chirps within ±10%" under "Chirps right", a "±10%"
+  column beside "Right" in the table of the models, and yes or no in the line
+  of every chirp. Its `.csv` has `within_10` as its last column.
+- A session's log gives "Within ±10%" for every battery beside "Chirps right",
+  and its `.csv` has `chirps_within_10` as its last column.
+- The match log of an estimate with a ground truth counts "Chirps within ±10%
+  of ground truth" and marks every chirp. Its final estimate reads "no match,
+  within ±10%" when only that holds.
+
+The screen shows what it showed before; the count is in the logs only
+(`InferenceMode.within_ten`). The lines below are from a run on the device on
+2026-12-25 with one chirp per model. The level entered was a stand-in for a
+battery whose charge was not known, so the counts show the format and say
+nothing about the models:
+
+```
+Chirps estimated: 16
+Chirps right: 6 of 16 (38%)
+Chirps within ±10%: 13 of 16 (81%)
+
+A chirp is within ±10% when that level is 40% to 60%: the battery's level or the one next to it.
+
+Models folder      Model                     Kind         Chirps  Right   ±10%  Estimate  Mean error  Largest   Latency
+1 - 1 - 1 Fusions  mmWave + Thermal + Voice  Regression      1/1      1      1     54.8%         4.8      4.8     5.3 s
+1 - 1 - 2 Fusions  mmWave + Thermal + Voice  Regression      1/1      0      1     62.6%        12.6     12.6     3.2 s
+
+[2] 1 - 1 - 2 Fusions · mmWave + Thermal + Voice · Regression
+Chirp  Estimate  Nearest  Error  Right  ±10%   Latency
+1      62.6%     60%      12.6   no     yes    3.2 s
+```
 
 **Stopping.** While a run is going the footer button reads "Stop Automated".
 It ends the battery's run, not only the current model: the log is written with
@@ -544,7 +598,7 @@ and 9 to 18 and 20 to 21 use files from the CoBas Latest Dataset. Screenshots
 | `CoBas_mmwave_and_voice_fusion_model.pth` | mmWave, voice | raw 0–255 mean | 0–1 only |
 | `CoBas_thermal_and_voice_model.pth` | thermal, voice | raw 0–255 mean (thermal via a 224 crop) | 0–1 only |
 | `Standalone/CoBas_thermal_model.pth` | thermal | none (resize 256, crop 224) | 0–1 only |
-| `Standalone/Thermal_Image_Regression_Model_Training_<training>_Run_<time>.pth` (2026-12-18 on) | thermal | none (the battery's temperatures from the frame's colors, minus a session average) | −1 to 1 °C scaled to 0–1, enlarged to 224×224 |
+| `Standalone/Thermal_Image_Regression_Model_Training_<training>_Run_<time>.pth` (2026-12-18 on) | thermal | none (the battery's temperatures from the frame's colors, minus a reference average: a session's, or since 2026-12-24 the one in the checkpoint) | −1 to 1 °C scaled to 0–1, enlarged to 224×224 |
 | `Standalone/CoBas_mmWave_model.pth` | mmWave | none (the raw 724×256 frame, no resize) | 0–1 only |
 | `Standalone/CoBas_voice_reflection_recognition_model.pth` | voice | none (magma-coloured spectrogram, resized to 224×224) | 0–1 only |
 
@@ -1466,7 +1520,8 @@ the day. Without the file the model does not load, and the message names the
 command. The model needs frames saved in the colored display from 15 to 30 °C,
 the app's settings under "Thermal display": a grey frame is refused, and
 another range gives wrong temperatures. Automated Real World Inference notes
-in its log what the frames were compared with.
+in its log what the frames were compared with. The thermal model of 2026-12-24
+needs no such file: see "Checkpoints trained with all datasets" below.
 
 Which average is used makes no measurable difference to this model yet. On the
 330 test chirps its mean error was 31.7 points with session 4's own average
@@ -1557,6 +1612,127 @@ in 1.5 s and gave a live estimate from the thermal camera, and the three-modal
 model gave one from all three sensors. After the older checkpoints were
 deleted the app was run again in landscape: it lists 16 models on 6 pages and
 starts on the same model.
+
+### Checkpoints trained with all datasets (2026-12-25)
+
+On 2026-12-25 the 16 "With 6 Positions" checkpoints of 2026-12-18 were
+replaced by the 16 "All Datasets" checkpoints, one for each model and ratio
+(684 MB together). The notebooks in the Drive folder
+"Regression-Based Learning - Indoor Lab 10 Positions Room Temperature with
+Diverse Inputs/Training with All Datasets" trained them in Colab between
+2026-12-24 05:32 and 2026-12-25 17:22 UTC, and the files were downloaded from
+`Models/CoBas Mini Portable 11 Batteries Indoor Lab 10 Positions Room Temperature with Diverse Inputs Model/Regressional Learning/Training with All Datasets`.
+The "2 - 1 Fusions" folder there holds two mmWave + Voice runs; the later one
+(18:14 UTC) was installed, which is the one the notebooks' table of results
+names. The 16 checkpoints of 2026-12-18 were deleted from the Pi after a
+listing showed all 16 in their Drive folder with the same names and sizes. All
+16 new files load with `torch.load(..., weights_only=True)`, say
+`"task": "regression"` and have one output neuron.
+
+**The training.** Each notebook trains one model, named `All_Datasets` in the
+file name, on nine sessions: the three sessions of the six-position recordings
+of 2026-12-11 (positions 1 to 5 train, position 6 validates) and sessions 1 to
+6 of the ten-position recordings (positions 3 to 10 train, positions 1 and 2
+validate). That is 8,580 training and 1,980 validation chirps. The test is the
+whole of session 7, recorded on 2026-12-23 with the battery levels in a mixed
+order: 1,100 chirps that no training, validation or reference used. No
+training input is changed at random any more.
+
+**The notebooks use this package.** They no longer carry preprocessing code of
+their own. A notebook clones this repository at commit `8be271e`, imports
+`cobas_inference` from it and makes every training, validation and test input
+with its functions, so a model is trained on what the app gives it. The
+checkpoint records the commit (`cobas_inference_commit`), the notebook, the
+training and the split. Before training a notebook checks that its input
+tensor is the app's on sample chirps; after training, that the saved file
+loads in the app's code and gives the same estimates. Its test figures come
+from `Predictor.predict_paths`, chirp by chirp, as on the Pi. A recipe in this
+package must therefore not change for a checkpoint that is already trained.
+
+**The thermal standalone's reference.** The model of 2026-12-18 compared every
+frame with the average of its own session, the test session included. This
+model compares every frame with one average, made from its 8,580 training
+frames only. The notebook stores it twice: as `thermal_session_average.json`
+beside the model, and in the checkpoint (`thermal_reference_celsius`, with the
+number of frames and the SHA-256 of the file). `thermal.load_reference` now
+takes the checkpoint's own reference first (`thermal.reference_from_checkpoint`)
+and looks for the file only when a checkpoint carries none, as the model of
+2026-12-18 does. So a model can no longer be read against a file that another
+model left in its folder: on 2026-12-25 the folder still held the session 4
+average of the older model. That file was then replaced by the new model's
+own, whose SHA-256 is the one in the checkpoint. `inspect` prints what a model
+will be compared with, `thermal-reference` refuses to write a file for a model
+that carries its own reference, and the logs note "thermal is compared with
+the average of 8,580 thermal frames (the model's training frames, stored in
+its checkpoint)".
+
+**Nothing else changed in the code for these models.** `specs.regression_run`
+reads "All Datasets" out of the file name as it reads any training. The model
+picker shows "All Datasets · run of 2026-12-24 15:08", and the app's default
+models and Automated Real World Inference take the newest checkpoint of each
+model and ratio. The metadata of the 16 checkpoints was compared with that of
+the checkpoints of 2026-12-18: the task, the levels, the scale and the clip
+range are the same, and no checkpoint makes the loader warn.
+
+**The notebooks' test and the Pi.** The notebook columns are the notebooks' own
+figures on the 1,100 chirps of session 7. On 2026-12-25 the Pi read 110 of
+those chirps with every model, one of each battery level and position, and
+each estimate was compared with the one in the notebook's
+`Session 7 estimates.csv`.
+
+| Models sub-folder | Model | Run (UTC) | Validation error | Notebook: right of 1,100 | Notebook: within ±10% | Notebook: mean error | Pi against notebook: largest difference, 110 chirps |
+|---|---|---|---|---|---|---|---|
+| Standalone | mmWave | 12-24 05:32 | 16.5 | 126 (11.5 %) | 299 (27.2 %) | 27.1 | 0.0001 |
+| Standalone | Thermal | 12-24 15:06 | 17.8 | 83 (7.5 %) | 283 (25.7 %) | 30.4 | 0.0002 |
+| Standalone | Voice | 12-24 13:57 | 11.9 | 96 (8.7 %) | 243 (22.1 %) | 34.9 | 0.0213 |
+| 1 - 1 Fusions | mmWave + Thermal | 12-24 15:56 | 11.5 | 135 (12.3 %) | 362 (32.9 %) | 26.6 | 0.0000 |
+| 1 - 1 Fusions | mmWave + Voice | 12-24 15:25 | 12.5 | 117 (10.6 %) | 342 (31.1 %) | 28.9 | 0.0083 |
+| 1 - 1 Fusions | Thermal + Voice | 12-24 16:16 | 9.2 | 98 (8.9 %) | 309 (28.1 %) | 27.1 | 0.0236 |
+| 1 - 2 Fusions | mmWave + Thermal | 12-24 18:42 | 10.6 | 148 (13.5 %) | 336 (30.5 %) | 26.2 | 0.0000 |
+| 1 - 2 Fusions | mmWave + Voice | 12-24 19:04 | 12.5 | 104 (9.5 %) | 331 (30.1 %) | 29.7 | 0.0096 |
+| 1 - 2 Fusions | Thermal + Voice | 12-24 19:35 | 9.5 | 102 (9.3 %) | 266 (24.2 %) | 27.3 | 0.0353 |
+| 2 - 1 Fusions | mmWave + Thermal | 12-24 17:53 | 12.6 | 123 (11.2 %) | 338 (30.7 %) | 27.4 | 0.0000 |
+| 2 - 1 Fusions | mmWave + Voice | 12-24 18:14 | 13.0 | 84 (7.6 %) | 311 (28.3 %) | 29.2 | 0.0068 |
+| 2 - 1 Fusions | Thermal + Voice | 12-25 17:22 | 9.0 | 116 (10.5 %) | 348 (31.6 %) | 25.9 | 0.0239 |
+| 1 - 1 - 1 Fusions | mmWave + Thermal + Voice | 12-24 20:08 | 9.8 | 157 (14.3 %) | 340 (30.9 %) | 26.4 | 0.0158 |
+| 1 - 1 - 2 Fusions | mmWave + Thermal + Voice | 12-24 21:25 | 9.6 | 158 (14.4 %) | 368 (33.5 %) | 25.6 | 0.0134 |
+| 1 - 2 - 1 Fusions | mmWave + Thermal + Voice | 12-24 20:52 | 9.1 | 225 (20.5 %) | 393 (35.7 %) | 25.4 | 0.0099 |
+| 2 - 1 - 1 Fusions | mmWave + Thermal + Voice | 12-24 20:41 | 11.2 | 145 (13.2 %) | 385 (35.0 %) | 27.7 | 0.0070 |
+| | **All 16 models** | | | **2,017 of 17,600 (11.5 %)** | **5,254 (29.9 %)** | **27.8** | **0.0353** |
+
+The Pi gives the notebooks' estimates: the largest difference is 0.035 points,
+and for all 16 models it counts the same chirps right and within ±10% as the
+notebook does on those 110.
+
+A chirp is right when the battery level nearest to the estimate is the true
+one, and within ±10% when it is the true one or the one next to it. Together
+2,017 of the 17,600 estimates were right (11.5 %, where one level in eleven is
+9.1 %) and 5,254 were within ±10% (29.9 %, where guessing a level gives
+25.6 %). The mean error was 27.8 points, against 27.3 for answering "50 %"
+every time. The notebooks read a result against two lines: no skill (9.1 %,
+25.6 %, 27.3 points) and a real signal (25 % right, 50 % within ±10%, a mean
+error of 15 points or less). No model reaches the second line on any measure;
+the nearest is the three-modal 1 - 2 - 1 model with 20.5 %, 35.7 % and 25.4
+points. The validation errors are small because the validation chirps come
+from the sessions the models were trained on.
+
+Over the 16 models the mean estimate lies between 35.3 % and 54.3 % for every
+battery level, so 1,489 of the 2,017 right answers are at 30 %, 40 % and 50 %
+and none is at 0 % or 100 %. Session 7 was recorded in the order 40, 90, 20,
+80, 50, 10, 70, 30, 0, 100, 60 %, and the rank correlation of the eleven mean
+estimates is -0.69 with the place in that order and +0.40 with the true level.
+
+**On the panel (2026-12-25).** The app was run on the touch panel in portrait
+(320 x 480) after the older checkpoints were deleted. It lists 16 models on 4
+pages of five and starts on the three-modal 1 - 1 - 1 model of 2026-12-24. One
+battery went through Automated Real World Inference with one chirp per model:
+all 16 models gave an estimate from the live sensors in 1 min 11 s, in 3.0 to
+3.3 s per model run and 5.3 s for the first, which also loads the audio
+libraries. The thermal standalone loaded in 0.4 s. An estimate with a ground
+truth and two chirps followed on the default model. The battery's log, the
+session's log and the match log of that run carry the counts within ±10%. The
+level entered was a stand-in for a battery whose charge was not known, so the
+run shows that the models and the logs work, not how right the estimates are.
 
 ## Inference report
 

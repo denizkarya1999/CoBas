@@ -37,8 +37,10 @@ It asks how it will be used:
   levels; a regression model gives the level to one decimal. The captures are
   not kept on disk.
   A ground truth (the battery's real level) can be set on the Inference setup
-  tab; each session then writes how many chirps matched it to
-  `Inference Logs/inference_matches_<session name>.txt` in the app folder.
+  tab; each session then writes how many chirps matched it, and how many were
+  within ±10% (the level nearest to the estimate is the real one or the one
+  next to it), to `Inference Logs/inference_matches_<session name>.txt` in the
+  app folder.
 - **Automated Real World Inference**, an option on the Inference setup tab,
   takes one battery through every model without further taps. Turned on, it
   asks for the battery's real level and the chirps per model (10 by default,
@@ -46,11 +48,12 @@ It asks how it will be used:
   in turn, writes the results to
   `Inference Logs/automated_inference_<level>_Percent_<date>_<time>.txt` and
   `.csv`, and asks whether to repeat with another battery. "No" turns the
-  option off. The logs give the latency of every model run, from the start of
-  its sensor run to its estimate, and its average over the battery; when the
-  option goes off, a session log averages it over all the batteries. They also
-  give the model's own time (preparing the inputs, the network, loading), the
-  processor's temperature and the app's memory. The
+  option off. The logs count the chirps each model got right and, since
+  2026-12-25, the chirps within ±10%. They give the latency of every model
+  run, from the start of its sensor run to its estimate, and its average over
+  the battery; when the option goes off, a session log averages it over all
+  the batteries. They also give the model's own time (preparing the inputs,
+  the network, loading), the processor's temperature and the app's memory. The
   [inference README](CoBas/Inference/README.md#automated-real-world-inference-2026-12-10)
   describes it.
 - **Local File Inference**, a tab in Inference mode, estimates the battery
@@ -242,16 +245,20 @@ How it works, for whoever maintains the Pi:
 
 The app runs 16 ResNet-18 regression checkpoints, one for each model and
 ratio below. Each gives the battery level as a number such as 57.3 %, and the
-app starts on the three-modal 1 - 1 - 1 model. They were trained on 2026-12-18
-on six recording sessions: sessions 1 to 3 of the ten-position recordings of
-2026-12-15 and the three sessions of the six-position recordings of
-2026-12-11. Their file names carry `With_6_Positions`, the name of that
-training in the notebooks, and the model picker shows it.
+app starts on the three-modal 1 - 1 - 1 model. They were trained on 2026-12-24
+and 2026-12-25 on nine recording sessions: the three sessions of the
+six-position recordings of 2026-12-11 and sessions 1 to 6 of the ten-position
+recordings (2026-12-15 to 2026-12-21). Their file names carry `All_Datasets`,
+the name of that training in the notebooks, and the model picker shows it.
+Their notebooks make every training input with this repository's own inference
+code (`cobas_inference`, at a commit the checkpoint names), so a model is
+trained on what the app gives it.
 
-They were installed on 2026-12-18 in place of the 16 checkpoints of
-2026-12-12, which were trained on the six-position recordings alone. Those,
-and the 16 of 2026-12-10 before them (trained on the four-position recordings
-of 2026-12-09), are now on Google Drive only.
+They were installed on 2026-12-25 in place of the 16 `With_6_Positions`
+checkpoints of 2026-12-18, which were trained on six of those sessions. Those,
+the 16 of 2026-12-12 (trained on the six-position recordings alone) and the 16
+of 2026-12-10 before them (trained on the four-position recordings of
+2026-12-09) are now on Google Drive only.
 
 | Model | What it reads | Ratios |
 |---|---|---|
@@ -263,9 +270,9 @@ of 2026-12-09), are now on Google Drive only.
 | CoBas Thermal and Voice Model | thermal and voice, fused | 1 - 1, 1 - 2, 2 - 1 |
 | CoBas mmWave Thermal Voice Fusion Model | all three, fused | 1 - 1 - 1, 1 - 1 - 2, 1 - 2 - 1, 2 - 1 - 1 |
 
-The thermal model does not read the picture, as the thermal models before it
-did. It reads the battery's temperatures out of the frame's colors and compares
-them with the average of a recorded session, which is stored beside the model.
+The thermal model does not read the picture, as the first thermal models did.
+It reads the battery's temperatures out of the frame's colors and compares
+them with one average of its training frames, which its checkpoint carries.
 
 Until 2026-12-10 the device held 16 older checkpoints as well, one for each
 model and ratio above: classifiers trained on the recordings of 2026-10-21,
@@ -274,7 +281,22 @@ They were removed from the device that day, so the model lists show
 regression models only. The app and the inference package still load a
 classifier if its file is put back.
 
-**The installed checkpoints (2026-12-18).** Their notebooks test on session 4
+**The installed checkpoints (2026-12-25).** Their notebooks test on session 7
+of the ten-position recordings, recorded on 2026-12-23 with the battery levels
+in a mixed order, which no training, validation or reference used: 1,100
+chirps per model. In the notebooks' own test the nearest battery level was the
+true one for 2,017 of the 17,600 estimates (11.5 %, where one level in eleven
+is 9.1 %). For 5,254 (29.9 %) it was the true one or the one next to it, which
+the notebooks call within ±10%; guessing a level gives 25.6 %. The mean errors
+run from 25.4 to 34.9 points, against 27.3 for answering "50 %" every time.
+The three-modal 1 - 2 - 1 model does best (20.5 % right, 35.7 % within ±10%,
+mean error 25.4). On 2026-12-25 the Pi read 110 chirps of that session with
+every model, one of each battery level and position, and gave the notebooks'
+own estimates: the largest difference is 0.035 points, and all 16 counts of
+right and within-±10% chirps are equal. The table of the 16 models is in the
+[inference README](CoBas/Inference/README.md#checkpoints-trained-with-all-datasets-2026-12-25).
+
+**The checkpoints of 2026-12-18.** Their notebooks test on session 4
 of the ten-position recordings, recorded on 2026-12-16 with the battery levels
 in a mixed order, which no training used: 330 chirps per model. In the
 notebooks' own test reports the nearest battery level was the true one for 427
@@ -413,7 +435,10 @@ can be trusted outside the recordings they were trained on. The checkpoints of
 they never saw. They got 38.0 % right on that position, and on a new day,
 2026-12-13, they were at chance too (11.7 %). The checkpoints of 2026-12-18
 were trained on six sessions and tested on a seventh: they were at chance on
-it as well (8.1 %).
+it as well (8.1 %). The checkpoints of 2026-12-24 and 2026-12-25 were trained
+on nine sessions and tested on a tenth: 11.5 % right and 29.9 % within one
+level, a little above guessing (9.1 % and 25.6 %), with a mean error of 27.8
+points, where answering "50 %" every time gives 27.3.
 
 ## Inference report
 
