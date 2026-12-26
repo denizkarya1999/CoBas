@@ -60,12 +60,13 @@ The README's "What is in this repository" table lists every folder. The main one
   thermal camera, a USB speaker and a USB microphone. Local File Inference and the
   `cobas_inference` command line read files and need no sensor.
 - **The inference models are not in the repository.** `CoBas/Inference/.gitignore` ignores
-  `models/`. The installed models are the 16 `With_6_Positions` regression checkpoints of
-  2026-12-18 (about 45 MB each, one output neuron, `"task": "regression"`), trained on
-  sessions 1 to 3 of the "CoBas Mini Portable 11 Batteries Indoor Lab 10 Positions Room
-  Temperature" recordings and on the "... Indoor Lab 6 Positions" recordings. On 2026-12-18
-  they replaced the 16 checkpoints of 2026-12-12; those and the 16 of 2026-12-10 are on
-  Google Drive only. They go in `CoBas/Inference/models/<ratio folder>/` under the notebooks'
+  `models/`. The installed models are the 16 `All_Datasets` regression checkpoints of
+  2026-12-24 and 25 (about 45 MB each, one output neuron, `"task": "regression"`), trained on
+  the three sessions of the "... Indoor Lab 6 Positions" recordings and on sessions 1 to 6 of
+  the ten-position recordings, and tested on session 7 of 2026-12-23. On 2026-12-25 they
+  replaced the 16 `With_6_Positions` checkpoints of 2026-12-18; those, the 16 of 2026-12-12
+  and the 16 of 2026-12-10 are on Google Drive only. They go in
+  `CoBas/Inference/models/<ratio folder>/` under the notebooks'
   `<notebook name>[_<training>]_Run_<time>.pth` names; the folder name is the fusion ratio, and
   the inference README's "Regression models" section lists them. The app's defaults and
   Automated Real World Inference take the newest checkpoint of each model and ratio. The 16
@@ -82,12 +83,20 @@ The README's "What is in this repository" table lists every folder. The main one
   holds them to two threads; four busy cores made the Pi's 5 V rail dip and reset the radar.
 - **`cobas_inference/specs.py` is the single source of truth for each model's
   preprocessing.** The recipes were matched against the images the training notebooks saved.
-- **The thermal standalone of 2026-12-18 needs a session average.** Its checkpoint says so
-  (`model_input: battery crop ...`), and `resolve_spec` picks the recipe from that, not from
-  the file name. `cobas_inference/thermal.py` reads the temperatures from the frame's colors
-  and subtracts `models/Standalone/thermal_session_average.json`, which
-  `python -m cobas_inference thermal-reference` makes. Without that file the model does not
-  load.
+- **The training notebooks use `cobas_inference` itself.** Since 2026-12-24 a notebook clones
+  this repository at the commit named in its settings cell (`8be271e` for the `All_Datasets`
+  models), makes every training input with the package and stores the commit in the
+  checkpoint (`cobas_inference_commit`). It stops if its clone of the package differs from
+  that commit. A recipe in `specs.py`, `preprocess.py` or `thermal.py` must therefore not
+  change for a checkpoint that is already trained.
+- **The thermal standalone reads the battery against a reference average.** Its checkpoint
+  says so (`model_input: battery crop ...`), and `resolve_spec` picks the recipe from that,
+  not from the file name. `cobas_inference/thermal.py` reads the temperatures from the
+  frame's colors and subtracts the reference. The `All_Datasets` checkpoint carries its own
+  (`thermal_reference_celsius`, the average of its 8,580 training frames), and
+  `thermal.load_reference` takes that first. A checkpoint without one (the model of
+  2026-12-18) needs `thermal_session_average.json` beside it, which
+  `python -m cobas_inference thermal-reference` makes, and does not load without it.
 - **Do not change the radar's chirp profile.** The inference README keeps it fixed so that
   new frames stay comparable with the recorded datasets.
 - **The inference report is in two places**, the root README and

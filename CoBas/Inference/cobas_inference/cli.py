@@ -57,7 +57,10 @@ def cmd_inspect(args: argparse.Namespace) -> int:
     print(spec.describe())
     if spec.tensor_pipeline == BATTERY_CROP:
         reference = thermal.reference_path(path)
-        if reference.is_file():
+        own = thermal.reference_from_checkpoint(metadata, spec.thermal_crop)
+        if own is not None:
+            print(f"thermal reference: {own.describe()}")
+        elif reference.is_file():
             print(f"session average: {thermal.SessionAverage.load(reference).describe()}, in {reference.name}")
         else:
             print(f"session average: {reference.name} is missing; the model cannot run without it")
@@ -67,9 +70,13 @@ def cmd_inspect(args: argparse.Namespace) -> int:
 def cmd_thermal_reference(args: argparse.Namespace) -> int:
     """Average the battery crops of a session's thermal frames and store them beside a model."""
     model_path = Path(args.model)
-    spec = resolve_spec(model_path, checkpoint_metadata(load_checkpoint(model_path)))
+    metadata = checkpoint_metadata(load_checkpoint(model_path))
+    spec = resolve_spec(model_path, metadata)
     if spec.tensor_pipeline != BATTERY_CROP:
         print(f"{model_path.name} does not compare its input with a session average.", file=sys.stderr)
+        return 2
+    if thermal.reference_from_checkpoint(metadata, spec.thermal_crop) is not None:
+        print(f"{model_path.name} carries its own reference; a file beside it would not be read.", file=sys.stderr)
         return 2
     frames = thermal.session_frames(args.frames, args.session)
     if not frames:

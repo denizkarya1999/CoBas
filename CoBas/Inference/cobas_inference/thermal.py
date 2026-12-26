@@ -14,6 +14,12 @@ so one frame can only be read against a session. ``SessionAverage`` stores one
 on disk beside the models (``thermal_session_average.json``), and
 ``python -m cobas_inference thermal-reference`` makes it from a folder of
 frames.
+
+The notebooks of 2026-12-24 ("Training with All Datasets") compare every frame
+with ONE average instead, made from the training frames only, and store it in
+the checkpoint (``thermal_reference_celsius``). Such a model is read against
+its own reference (``reference_from_checkpoint``): it needs no file, and a
+file left beside it by another model cannot be taken for its own.
 """
 
 from __future__ import annotations
@@ -26,7 +32,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable, Mapping
 
 import numpy as np
 from PIL import Image
@@ -188,7 +194,30 @@ def reference_path(model_path: str | Path) -> Path:
     return Path(model_path).parent / REFERENCE_FILE_NAME
 
 
-def load_reference(model_path: str | Path, crop: ThermalCropSpec) -> SessionAverage:
+def reference_from_checkpoint(metadata: Mapping[str, Any], crop: ThermalCropSpec) -> SessionAverage | None:
+    """The reference a checkpoint carries itself (``thermal_reference_celsius``); None when it carries none."""
+    stored = metadata.get("thermal_reference_celsius")
+    if stored is None:
+        return None
+    try:
+        celsius = np.asarray(stored, dtype=np.float64)
+        frames = int(metadata.get("thermal_reference_frames") or 0)
+    except (TypeError, ValueError) as error:
+        raise ValueError("the checkpoint's own thermal reference is not usable") from error
+    if celsius.ndim != 2 or not np.isfinite(celsius).all():
+        raise ValueError("the checkpoint's own thermal reference is not usable")
+    reference = SessionAverage(celsius, frames, "the model's training frames, stored in its checkpoint")
+    reference.check(crop)
+    return reference
+
+
+def load_reference(
+    model_path: str | Path, crop: ThermalCropSpec, metadata: Mapping[str, Any] | None = None
+) -> SessionAverage:
+    """What a thermal battery-crop model compares every frame with: its checkpoint's own reference, else the file beside it."""
+    own = reference_from_checkpoint(metadata or {}, crop)
+    if own is not None:
+        return own
     path = reference_path(model_path)
     if not path.is_file():
         raise ValueError(

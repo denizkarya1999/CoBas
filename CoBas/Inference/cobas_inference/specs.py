@@ -18,6 +18,13 @@ models each and put the training into the file name (``regression_run``). All
 inputs with the same code. The thermal standalone does not: its model reads the
 battery in °C compared with its session (``ThermalCropSpec``), and its
 checkpoint says so in ``model_input``.
+
+The notebooks of 2026-12-24 ("Training with All Datasets") no longer carry
+recipes of their own: they import this package at a fixed commit and make every
+training input with it, and the checkpoint names the commit
+(``cobas_inference_commit``). A recipe here must not change for a checkpoint
+that is already trained. Their thermal standalone is compared with one average
+of its training frames, which its checkpoint carries (``thermal.py``).
 """
 
 from __future__ import annotations
@@ -113,8 +120,9 @@ class ThermalCropSpec:
     The frame's colors are read back as the 24 x 32 sensor temperatures (the
     app draws 15-30 °C with the 1,201 colors of its heat map, every sensor
     pixel as a 20 x 20 block). The battery is cut out in °C above the median
-    of the surface beside it, the average crop of the session is subtracted,
-    and that difference is scaled from ``difference_range`` to 0-1 and enlarged
+    of the surface beside it, a reference average crop is subtracted (the
+    session's, or since 2026-12-24 the one the checkpoint carries), and that
+    difference is scaled from ``difference_range`` to 0-1 and enlarged
     to 224 x 224 (see ``thermal.py``). Rows and columns are sensor pixels,
     first and one past the last, as in the notebook's slices.
     """
@@ -180,7 +188,7 @@ class FusionSpec:
                 parts.append(
                     f"thermal=°C from the frame's colors, sensor rows {crop.crop_rows[0]}-{crop.crop_rows[1] - 1} "
                     f"columns {crop.crop_columns[0]}-{crop.crop_columns[1] - 1} above the surface beside it, "
-                    f"minus the session average, {low:g} to {high:g} °C scaled to 0-1"
+                    f"minus the reference average, {low:g} to {high:g} °C scaled to 0-1"
                 )
             elif name in self.images:
                 image = self.images[name]
@@ -290,8 +298,9 @@ FAMILIES: dict[str, FusionSpec] = {spec.family: spec for spec in REGISTRY.values
 # "Thermal_Image_Regression_Model_Training_Run_20261210T015012_123456Z.pth".
 # The notebooks of the ten-position recordings train three models each and put
 # the training between the two parts: "..._Training_With_6_Positions_Run_<UTC time>.pth"
-# (also "One_Session" and "All_Sessions"). The notebook decides the recipe;
-# the training only says which recordings the model learned from.
+# (also "One_Session" and "All_Sessions"; "All_Datasets" in the notebooks of
+# 2026-12-24). The notebook decides the recipe; the training only says which
+# recordings the model learned from.
 # Keys are the notebook names in lower case; values are the families above.
 REGRESSION_RUN_NAMES: dict[str, str] = {
     "three-modal_fusion_regression_model_training": "mmwave_thermal_voice",
@@ -318,7 +327,7 @@ class RegressionRun(NamedTuple):
 
     family: str
     run: str  # the UTC time in the name ('20261210T015012_123456Z'), or '' when it was renamed away
-    training: str = ""  # 'With 6 Positions', 'All Sessions', 'One Session'; '' for a notebook with one training
+    training: str = ""  # 'All Datasets', 'With 6 Positions', ...; '' where the file name carries none
 
 
 def regression_run(path: str | Path) -> RegressionRun | None:

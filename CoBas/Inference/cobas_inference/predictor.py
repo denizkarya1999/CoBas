@@ -157,7 +157,7 @@ class Predictor:
         spec = resolve_spec(model_path, metadata, weights_override=weights_override)
         session_average = None
         if spec.tensor_pipeline == BATTERY_CROP:
-            session_average = thermal.load_reference(model_path, spec.thermal_crop)
+            session_average = thermal.load_reference(model_path, spec.thermal_crop, metadata)
         return cls(runner, spec, head, model_path, metadata, session_average)
 
     @property
