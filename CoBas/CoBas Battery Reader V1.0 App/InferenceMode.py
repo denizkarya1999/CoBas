@@ -275,6 +275,21 @@ def level_of(label):
     return int(text) if text.isdigit() else None
 
 
+WITHIN_POINTS = 10  # "within ±10%": one battery level either way
+
+
+def within_ten(label, level):
+    """True when the level a chirp counts as is the real level or the one next to it.
+
+    The training notebooks' second measure ("Accuracy within ±10%"): like their
+    exact accuracy it goes by the battery level nearest to the estimate, so an
+    estimate of 64.9% for a 50% battery counts (its nearest level is 60%) and
+    one of 65.1% does not.
+    """
+    named = None if label is None else level_of(label)
+    return named is not None and abs(named - level) <= WITHIN_POINTS
+
+
 class GroundTruthDialog(TouchDialog):
     """One tap picks the battery's real level. Finishes with the level, NO_GROUND_TRUTH, or None when cancelled."""
 
@@ -372,6 +387,14 @@ class MatchLog:
     def matched(self):
         return sum(1 for outcome in self.outcomes if self.is_match(outcome.label))
 
+    def is_within(self, label):
+        return within_ten(label, self.ground_truth)
+
+    @property
+    def within(self):
+        """The chirps within ±10%: their level is the ground truth or the one next to it."""
+        return sum(1 for outcome in self.outcomes if self.is_within(outcome.label))
+
     @property
     def errors(self):
         """Regression: how far each estimate is from the ground truth, in percentage points."""
@@ -392,10 +415,12 @@ class MatchLog:
         total = len(self.outcomes)
         estimated = sum(1 for outcome in self.outcomes if outcome.label is not None)
         share = f" ({self.matched / total:.0%})" if total else ""
+        within_share = f" ({self.within / total:.0%})" if total else ""
         regression = self.mean_error is not None
         final = "none"
         if self.final_label is not None:
-            verdict = "match" if self.is_match(self.final_label) else "no match"
+            verdict = ("match" if self.is_match(self.final_label)
+                       else "no match, within ±10%" if self.is_within(self.final_label) else "no match")
             final = f"{self.final_text}, nearest level {self.final_label} ({verdict})" if regression else f"{self.final_label} ({verdict})"
         lines = [
             "CoBas inference matches",
@@ -406,6 +431,7 @@ class MatchLog:
             f"Chirps requested: {self.requested_chirps}",
             f"Chirps estimated: {estimated}",
             f"Chirps matching ground truth: {self.matched} of {total}{share}",
+            f"Chirps within ±10% of ground truth: {self.within} of {total}{within_share}",
         ]
         latency, own = run_latency(self.outcomes), stage_text(self.outcomes)
         if latency is not None:
@@ -416,20 +442,22 @@ class MatchLog:
                 f"Mean absolute error: {self.mean_error:.1f} percentage points",
                 f"Final estimate (mean of all chirps): {final}",
                 "A chirp matches when the battery level nearest to its estimate is the ground truth.",
+                "It is within ±10% when that level is the ground truth or the level next to it.",
                 "",
-                f"{'Chirp':<7}{'Estimate':<10}{'Nearest':<9}{'Error':<7}Match",
+                f"{'Chirp':<7}{'Estimate':<10}{'Nearest':<9}{'Error':<7}{'Match':<7}±10%",
             ]
         else:
             lines += [
                 f"Final estimate (all chirps combined): {final}",
+                "A chirp is within ±10% when the level it names is the ground truth or the level next to it.",
                 "",
-                f"{'Chirp':<7}{'Estimate':<10}{'Confidence':<12}Match",
+                f"{'Chirp':<7}{'Estimate':<10}{'Confidence':<12}{'Match':<7}±10%",
             ]
         for outcome in sorted(self.outcomes, key=lambda outcome: outcome.chirp):
-            match = "yes" if self.is_match(outcome.label) else "no"
+            match = f"{'yes' if self.is_match(outcome.label) else 'no':<7}{'yes' if self.is_within(outcome.label) else 'no'}"
             if outcome.label is None:
                 blank = f"{'-':<10}{'-':<9}{'-':<7}" if regression else f"{'-':<10}{'-':<12}"
-                lines.append(f"{outcome.chirp:<7}{blank}no     no estimate: {outcome.problem}")
+                lines.append(f"{outcome.chirp:<7}{blank}{match:<14}no estimate: {outcome.problem}")
             elif outcome.percent is not None:
                 estimate = f"{outcome.percent:.1f}%"
                 error = abs(outcome.percent - self.ground_truth)

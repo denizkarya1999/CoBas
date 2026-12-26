@@ -19,6 +19,10 @@ A battery's log gives it for every model and averages it over the battery's
 model runs. From the moment the option is turned on until it goes off again is
 one session: when it ends, a session log averages the latency over all its
 model runs and lists the batteries.
+
+Beside the chirps a model got right, the logs count the chirps within ±10%:
+those whose level is the battery's or the one next to it, the training
+notebooks' second measure (``InferenceMode.within_ten``).
 """
 
 from __future__ import annotations
@@ -32,8 +36,8 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import ttk
 
-from InferenceMode import (FAMILY_LABELS, GROUND_TRUTH_LEVELS, INFERENCE_THREADS, MATCH_LOGS_FOLDER,
-                           discover_models, level_of, run_latency, stage_text, stage_times)
+from InferenceMode import (FAMILY_LABELS, GROUND_TRUTH_LEVELS, INFERENCE_THREADS, MATCH_LOGS_FOLDER, WITHIN_POINTS,
+                           discover_models, level_of, run_latency, stage_text, stage_times, within_ten)
 from Style import is_portrait, px
 from TouchUI import NumberControl, TouchDialog, dialogs
 
@@ -272,6 +276,13 @@ class AutomatedLog:
     def right(self, run):
         return sum(1 for outcome in run.outcomes if self.is_right(outcome))
 
+    def is_within(self, outcome):
+        """Within ±10%: the chirp's level is the battery's or the one next to it."""
+        return within_ten(outcome.label, self.level)
+
+    def within(self, run):
+        return sum(1 for outcome in run.outcomes if self.is_within(outcome))
+
     def errors(self, run):
         values = [outcome_value(outcome) for outcome in run.estimated]
         return [abs(value - self.level) for value in values if value is not None]
@@ -287,6 +298,10 @@ class AutomatedLog:
     @property
     def total_right(self):
         return sum(self.right(run) for run in self.runs)
+
+    @property
+    def total_within(self):
+        return sum(self.within(run) for run in self.runs)
 
     @property
     def latencies(self):
@@ -325,6 +340,8 @@ class AutomatedLog:
         finished = self.finished_at or datetime.now().astimezone()
         seconds = int((finished - self.started_at).total_seconds())
         share = f" ({self.total_right / self.estimated:.0%})" if self.estimated else ""
+        within_share = f" ({self.total_within / self.estimated:.0%})" if self.estimated else ""
+        near = (max(GROUND_TRUTH_LEVELS[0], self.level - WITHIN_POINTS), min(GROUND_TRUTH_LEVELS[-1], self.level + WITHIN_POINTS))
         lines = [
             "CoBas automated real world inference",
             f"Date: {self.started_at:%Y-%m-%d %H:%M:%S}",
@@ -334,6 +351,7 @@ class AutomatedLog:
             f"Chirps requested: {self.requested}",
             f"Chirps estimated: {self.estimated}",
             f"Chirps right: {self.total_right} of {self.estimated}{share}",
+            f"Chirps within ±10%: {self.total_within} of {self.estimated}{within_share}",
             f"Outcome: {'ended early: ' + self.end_reason if self.end_reason else 'every model ran'}",
             f"Duration: {seconds // 60} min {seconds % 60} s",
             f"Average latency per model run: {seconds_text(self.average_latency)} ({len(self.latencies)} model runs)",
@@ -344,10 +362,11 @@ class AutomatedLog:
             "Every model got its own chirps. A regression model's chirp is right when the battery level nearest",
             f"to its estimate is {self.level}%; a classifier's when it names {self.level}%. Errors are in percentage",
             "points. Estimate is the mean of a regression model's chirps, or a classifier's vote.",
+            f"A chirp is within ±10% when that level is {near[0]}% to {near[1]}%: the battery's level or the one next to it.",
             "Latency is the time from the start of a model's sensor run to its estimate, that is, until its last",
             "chirp was estimated. A chirp's latency counts from the start of the same sensor run.",
             "",
-            f"{'Models folder':<19}{'Model':<26}{'Kind':<12}{'Chirps':>7}{'Right':>7}{'Estimate':>10}{'Mean error':>12}{'Largest':>9}{'Latency':>10}",
+            f"{'Models folder':<19}{'Model':<26}{'Kind':<12}{'Chirps':>7}{'Right':>7}{'±10%':>7}{'Estimate':>10}{'Mean error':>12}{'Largest':>9}{'Latency':>10}",
         ]
         for run in self.runs:
             errors = self.errors(run)
@@ -356,7 +375,7 @@ class AutomatedLog:
             done = f"{len(run.estimated)}/{self.chirps_per_model}"
             lines.append(
                 f"{run.choice.path.parent.name:<19}{self.model_name(run):<26}{run.kind:<12}{done:>7}{self.right(run):>7}"
-                f"{run.final_text or '-':>10}{mean_error:>12}{largest:>9}{seconds_text(run.latency):>10}"
+                f"{self.within(run):>7}{run.final_text or '-':>10}{mean_error:>12}{largest:>9}{seconds_text(run.latency):>10}"
             )
         for number, run in enumerate(self.runs, start=1):
             given, notes = self.inputs_of(run)
@@ -381,11 +400,12 @@ class AutomatedLog:
             if not run.outcomes:
                 continue
             regression = any(outcome.percent is not None for outcome in run.outcomes)
-            header = (f"{'Chirp':<7}{'Estimate':<10}{'Nearest':<9}{'Error':<7}{'Right':<7}Latency" if regression
-                      else f"{'Chirp':<7}{'Estimate':<10}{'Confidence':<12}{'Error':<7}{'Right':<7}Latency")
+            header = (f"{'Chirp':<7}{'Estimate':<10}{'Nearest':<9}{'Error':<7}{'Right':<7}{'±10%':<7}Latency" if regression
+                      else f"{'Chirp':<7}{'Estimate':<10}{'Confidence':<12}{'Error':<7}{'Right':<7}{'±10%':<7}Latency")
             lines.append(header)
             for outcome in sorted(run.outcomes, key=lambda outcome: outcome.chirp):
-                right = f"{'yes' if self.is_right(outcome) else 'no':<7}{seconds_text(outcome.latency)}"
+                right = (f"{'yes' if self.is_right(outcome) else 'no':<7}{'yes' if self.is_within(outcome) else 'no':<7}"
+                         f"{seconds_text(outcome.latency)}")
                 if outcome.label is None:
                     lines.append(f"{outcome.chirp:<7}no estimate: {outcome.problem}")
                     continue
@@ -402,7 +422,8 @@ class AutomatedLog:
 
     COLUMNS = ("date", "battery_level", "models_folder", "model", "kind", "checkpoint", "chirp", "estimate_percent",
                "nearest_level", "error", "right", "confidence", "inputs", "notes", "problem",
-               "latency_seconds", "preprocessing_ms", "network_ms", "model_run_latency_seconds", "model_load_seconds")
+               "latency_seconds", "preprocessing_ms", "network_ms", "model_run_latency_seconds", "model_load_seconds",
+               "within_10")
 
     def rows(self):
         """One row per chirp, for a spreadsheet."""
@@ -430,6 +451,7 @@ class AutomatedLog:
                     "latency_seconds": "" if outcome.latency is None else f"{outcome.latency:.3f}",
                     "preprocessing_ms": "" if outcome.preprocessing_ms is None else f"{outcome.preprocessing_ms:.1f}",
                     "network_ms": "" if outcome.network_ms is None else f"{outcome.network_ms:.1f}",
+                    "within_10": "yes" if self.is_within(outcome) else "no",
                 }
 
     def write(self, directory):
@@ -459,7 +481,7 @@ class SessionLog:
     COLUMNS = ("session_started", "battery_started", "battery_level", "chirps_per_model", "model_runs",
                "model_runs_with_estimate", "chirps_estimated", "chirps_right", "average_latency_seconds",
                "session_average_latency_seconds", "log", "cpu_celsius_start", "cpu_celsius_end", "throttled",
-               "app_memory_mb", "app_memory_peak_mb")
+               "app_memory_mb", "app_memory_peak_mb", "chirps_within_10")
 
     @property
     def latencies(self):
@@ -503,14 +525,17 @@ class SessionLog:
             "A session runs from turning Automated Real World Inference on to turning it off. Latency is the time",
             "from the start of a model's sensor run to its estimate, that is, until its last chirp was estimated.",
             "A battery's average is over its model runs; the session's is over the model runs of all batteries.",
+            "A chirp is right when the battery level nearest to its estimate is the battery's level, and within",
+            "±10% when it is that level or the one next to it.",
             "",
-            f"{'Battery':<9}{'Started':<10}{'Chirps per model':>17}{'Model runs':>12}{'Chirps right':>16}{'Average latency':>17}  Log",
+            f"{'Battery':<9}{'Started':<10}{'Chirps per model':>17}{'Model runs':>12}{'Chirps right':>16}{'Within ±10%':>16}{'Average latency':>17}  Log",
         ]
         for battery in self.batteries:
             right = f"{battery.total_right} of {battery.estimated}"
+            within = f"{battery.total_within} of {battery.estimated}"
             lines.append(
                 f"{str(battery.level) + '%':<9}{battery.started_at:%H:%M:%S}  {battery.chirps_per_model:>17}"
-                f"{len(battery.runs):>12}{right:>16}{seconds_text(battery.average_latency):>17}  {battery.stem}.txt"
+                f"{len(battery.runs):>12}{right:>16}{within:>16}{seconds_text(battery.average_latency):>17}  {battery.stem}.txt"
             )
         return "\n".join(lines) + "\n"
 
@@ -532,6 +557,7 @@ class SessionLog:
                 "throttled": "" if battery.throttled is None else f"0x{battery.throttled:x}",
                 "app_memory_mb": "" if battery.memory_mb is None else f"{battery.memory_mb:.0f}",
                 "app_memory_peak_mb": "" if battery.memory_peak_mb is None else f"{battery.memory_peak_mb:.0f}",
+                "chirps_within_10": battery.total_within,
             }
 
     def write(self, directory):
